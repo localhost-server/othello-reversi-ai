@@ -1,4 +1,4 @@
-# Othello Reversi (Rust Bitboard Engine + Flutter)
+# Othello Reversi AI (Rust Bitboard Engine + Flutter)
 
 An original, ad-free **Othello / Reversi** application powered by a native **Rust** 64-bit bitboard AI engine (`cdylib` via `dart:ffi`) and a **Flutter** UI, optimized into a compact **7.9 MB** ARM64 Android Release APK.
 
