@@ -1,0 +1,28 @@
+# Rust & Native builds
+rust_engine/target/
+rust_engine/*.so
+native/build/
+
+# Flutter & Android build artifacts
+app/build/
+app/.dart_tool/
+app/android/.gradle/
+app/android/local.properties
+app/android/app/src/main/jniLibs/**/*.so
+*.apk
+*.aab
+*.symbols
+
+# Local ARM64 Android SDK shims & binaries
+scripts/aapt2-x64
+scripts/bin/
+
+# Node / Python / OS / Logs / Secrets
+node_modules/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+.env
+*.jks
+*.keystore

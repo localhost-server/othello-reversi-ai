@@ -1,0 +1,490 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:othello_pro/data/study_content.dart';
+import 'package:othello_pro/engine/engine.dart';
+import 'package:othello_pro/main.dart';
+import 'package:othello_pro/ui/screens/game_screen.dart';
+import 'package:othello_pro/ui/screens/study_screens.dart';
+import 'package:othello_pro/ui/widgets/othello_board.dart';
+
+void main() {
+  test('Rust FFI engine loads and handles rules, Unbeatable search, XOT, and puzzles', () {
+    final engine = createOthelloEngine();
+    expect(engine.backendName, contains('Rust Native FFI'));
+
+    final legal = engine.legalMoves(kInitialBlack, kInitialWhite);
+    expect(popCount64(legal), 4);
+
+    // Level 8 (Unbeatable v1) and Level 9 (Unbeatable v2) both return legal moves
+    for (final lvl in [8, 9]) {
+      final res = engine.search(
+        kInitialBlack,
+        kInitialWhite,
+        PlayerColor.black,
+        lvl,
+        maxTimeMs: 300,
+      );
+      expect(res.bestMove, greaterThanOrEqualTo(0));
+      expect(hasBit(legal, res.bestMove), isTrue);
+    }
+
+    // XOT balanced opening produces 12 discs (8 plies)
+    final xot = engine.generateXot(seed: 1234, plies: 8);
+    expect(popCount64(xot.black | xot.white), 12);
+
+    // Endgame & daily puzzles replay cleanly with a verified winning move and at least one non-winning move.
+    for (final p in [...kEndgamePuzzles, ...kDailyPuzzles]) {
+      final st = replayTranscript(engine, p.transcript);
+      final me = st.turn == PlayerColor.black ? st.black : st.white;
+      final opp = st.turn == PlayerColor.black ? st.white : st.black;
+      expect(engine.legalMoves(me, opp) != BigInt.zero, isTrue);
+      final analysis = engine.analyzeMoves(st.black, st.white, st.turn, depth: 8);
+      expect(analysis.values.any((v) => v >= 500000), isTrue, reason: '${p.id} must be winnable');
+      expect(analysis.values.any((v) => v < 500000), isTrue, reason: '${p.id} must have a refutation');
+    }
+  });
+
+  testWidgets('Othello Pro renders vs Rust AI screen and navigates to Practice', (tester) async {
+    final engine = createOthelloEngine();
+    await tester.pumpWidget(OthelloProApp(engine: engine));
+
+    expect(find.text('Player vs Unbeatable Rust AI'), findsOneWidget);
+    expect(find.text('Unbeatable v2'), findsOneWidget);
+    expect(find.text('Unbeatable v1'), findsOneWidget);
+    expect(find.text('Start Match vs AI'), findsOneWidget);
+    expect(find.text('Rust FFI'), findsNothing);
+    expect(find.text('Seedling'), findsNothing);
+    expect(find.text('Greedy'), findsNothing);
+    expect(find.text('Novice'), findsNothing);
+    expect(find.text('Apprentice'), findsNothing);
+
+    await tester.tap(find.text('Practice'));
+    await tester.pumpAndSettle();
+    expect(find.text('Interactive Strategy Lessons'), findsOneWidget);
+    expect(find.text('1. Corners & X-Squares'), findsOneWidget);
+
+    await tester.tap(find.text('vs Rust AI'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Club'), 200);
+    await tester.tap(find.text('Club'));
+    await tester.pumpAndSettle();
+    expect(find.text('vs Club (Lv.1)'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
+
+    // Opponent score card sits above board; player's score card sits below board.
+    final oppDy = tester.getTopLeft(find.textContaining('Rust AI (')).dy;
+    final boardDy = tester.getTopLeft(find.byType(OthelloBoardWidget)).dy;
+    final youDy = tester.getTopLeft(find.textContaining('You (')).dy;
+    expect(oppDy, lessThan(boardDy));
+    expect(boardDy, lessThan(youDy));
+  });
+
+  testWidgets('Undo reverts move and allows replaying another move', (tester) async {
+    final engine = createOthelloEngine();
+    await tester.pumpWidget(OthelloProApp(engine: engine));
+
+    await tester.tap(find.text('2P Local'));
+    await tester.pumpAndSettle();
+    expect(find.text('Black to move'), findsOneWidget);
+
+    final grid = find.byType(GridView);
+    expect(grid, findsOneWidget);
+    final cells = find.descendant(of: grid, matching: find.byType(GestureDetector));
+    await tester.tap(cells.at(19));
+    await tester.pumpAndSettle();
+    expect(find.text('White to move'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Undo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Black to move'), findsOneWidget);
+  });
+
+  test('SolvedPuzzleStore persists solved IDs across reloads and b2 has 350 puzzles', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final mockPrefs = <String, List<String>>{};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SolvedPuzzleStore.channel, (call) async {
+      final args = call.arguments as Map<Object?, Object?>;
+      final key = args['key']! as String;
+      if (call.method == 'getStringList') {
+        return mockPrefs[key] ?? <String>[];
+      }
+      if (call.method == 'setStringList') {
+        mockPrefs[key] = (args['values']! as List<Object?>).cast<String>();
+        return true;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SolvedPuzzleStore.channel, null);
+    });
+
+    SolvedPuzzleStore.instance.resetForTesting();
+    await SolvedPuzzleStore.instance.ensureLoaded();
+    expect(SolvedPuzzleStore.instance.isSolved('b2_1'), isFalse);
+
+    await SolvedPuzzleStore.instance.markSolved('b2_1');
+    expect(SolvedPuzzleStore.instance.isSolved('b2_1'), isTrue);
+
+    // Simulate app restart by resetting in-memory cache and reloading from prefs.
+    SolvedPuzzleStore.instance.resetForTesting();
+    await SolvedPuzzleStore.instance.ensureLoaded();
+    expect(SolvedPuzzleStore.instance.isSolved('b2_1'), isTrue);
+
+    expect(kEndgameTiers.length, 14);
+    for (final tier in kEndgameTiers) {
+      final list = await loadTierPuzzles(tier);
+      expect(list.length, 350, reason: '${tier.id} should have 350 puzzles');
+    }
+    final b2Puzzles = await loadTierPuzzles(kEndgameTiers.first);
+
+    // Ensure puzzle #10 has both a winning move and at least one non-winning move.
+    final engine = createOthelloEngine();
+    final s10 = replayTranscript(engine, b2Puzzles[9].transcript);
+    final a10 = engine.analyzeMoves(s10.black, s10.white, s10.turn, depth: 8);
+    expect(a10.values.any((v) => v >= 500000), isTrue);
+    expect(a10.values.any((v) => v < 500000), isTrue);
+  });
+
+  testWidgets('PuzzleRunnerScreen shows Next Puzzle, auto-advances, and persists solved state across back navigation',
+      (tester) async {
+    SolvedPuzzleStore.instance.resetForTesting();
+    final engine = createOthelloEngine();
+    final b2Puzzles =
+        (await tester.runAsync(() => loadTierPuzzles(kEndgameTiers.first)))!;
+    final p1 = b2Puzzles[0];
+    final state = replayTranscript(engine, p1.transcript);
+    final bestRes = engine.search(state.black, state.white, state.turn, 8, maxTimeMs: 300);
+    expect(bestRes.bestMove, greaterThanOrEqualTo(0));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TierPuzzlesScreen(
+                      engine: engine,
+                      tier: kEndgameTiers.first,
+                    ),
+                  ),
+                ),
+                child: const Text('Open Tier'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> pumpRouteTransition() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.tap(find.text('Open Tier'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await pumpRouteTransition();
+    expect(find.text('0 / 350 solved'), findsOneWidget);
+
+    await tester.tap(find.text('#1'));
+    await pumpRouteTransition();
+    expect(find.text(p1.title), findsOneWidget);
+    expect(find.text('Next Puzzle'), findsOneWidget);
+    expect(find.textContaining('Time:'), findsNothing);
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(bestRes.bestMove));
+    await tester.pump();
+    await tester.tap(cells.at(bestRes.bestMove));
+    await tester.pump();
+    // Wait for 1-second AI reply (or 1-second PASS banner) in Practice mode
+    if (find.text('PASS').evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 1100));
+    } else if (find.textContaining('AI replying').evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.textContaining('AI replying'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+    if (find.textContaining('Solved!').evaluate().isEmpty) {
+      final otherEmpty = List<int>.generate(64, (i) => i).firstWhere(
+        (sq) => !hasBit(state.black | state.white, sq) && sq != bestRes.bestMove,
+      );
+      await tester.ensureVisible(cells.at(otherEmpty));
+      await tester.pump();
+      await tester.tap(cells.at(otherEmpty));
+      await tester.pump();
+      if (find.textContaining('AI replying').evaluate().isNotEmpty) {
+        await tester.pump(const Duration(milliseconds: 1100));
+      }
+    }
+
+    expect(find.textContaining('Solved!'), findsOneWidget);
+    expect(SolvedPuzzleStore.instance.isSolved(p1.id), isTrue);
+
+    // Auto-advances to puzzle #2 after 1.2s delay.
+    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text(b2Puzzles[1].title), findsOneWidget);
+
+    // Back to TierPuzzlesScreen shows solved checkmark & counter.
+    await tester.pageBack();
+    await pumpRouteTransition();
+    expect(find.text('1 / 350 solved'), findsOneWidget);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+
+    // Pop TierPuzzlesScreen and re-enter: solved state still persists.
+    await tester.pageBack();
+    await pumpRouteTransition();
+    await tester.tap(find.text('Open Tier'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await pumpRouteTransition();
+    expect(find.text('1 / 350 solved'), findsOneWidget);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+  });
+
+  testWidgets('PuzzleRunnerScreen allows losing move with mistake warning so user can see refutation chain',
+      (tester) async {
+    SolvedPuzzleStore.instance.resetForTesting();
+    final engine = createOthelloEngine();
+    final b2Puzzles =
+        (await tester.runAsync(() => loadTierPuzzles(kEndgameTiers.first)))!;
+    final p8 = b2Puzzles[7]; // 2 Empty Squares #8
+    final state = replayTranscript(engine, p8.transcript);
+    final analysis = engine.analyzeMoves(state.black, state.white, state.turn, depth: 8);
+    // Find a losing/non-winning legal move and the winning move dynamically.
+    final losingSq = analysis.entries.firstWhere((e) => e.value < 500000).key;
+    final winningSq = analysis.entries.firstWhere((e) => e.value >= 500000).key;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PuzzleRunnerScreen(
+          engine: engine,
+          puzzle: p8,
+          timed: false,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('Time:'), findsNothing);
+    final aiTopY = tester.getTopLeft(find.textContaining('Rust AI')).dy;
+    final boardTopY = tester.getTopLeft(find.byType(OthelloBoardWidget)).dy;
+    final youTopY = tester.getTopLeft(find.textContaining('You (')).dy;
+    expect(aiTopY, lessThan(boardTopY));
+    expect(youTopY, greaterThan(boardTopY));
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(losingSq));
+    await tester.pump();
+    await tester.tap(cells.at(losingSq));
+    await tester.pump();
+    // Practice mode enforces 1-second gap before AI replies!
+    if (find.textContaining('AI replying').evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.textContaining('AI replying'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 600));
+    } else if (find.text('PASS').evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 1100));
+    }
+
+    // Move was allowed to play out: game ended with mistake warning, Undo, and Retry button.
+    expect(find.textContaining('Mistake on ${squareName(losingSq)}'), findsOneWidget);
+    expect(find.textContaining('Mistakes: 1'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(SolvedPuzzleStore.instance.isSolved(p8.id), isFalse);
+
+    // Retry resets board and playing the winning move solves it.
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.pump();
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(find.textContaining('Mistakes: 0'), findsOneWidget);
+
+    await tester.ensureVisible(cells.at(winningSq));
+    await tester.pump();
+    await tester.tap(cells.at(winningSq));
+    await tester.pump();
+    if (find.text('PASS').evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 1100));
+    } else if (find.textContaining('AI replying').evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 1100));
+    }
+    // If opponent passes with 1 empty square left, play the final forced move.
+    if (find.textContaining('Solved!').evaluate().isEmpty) {
+      await tester.ensureVisible(cells.at(losingSq));
+      await tester.pump();
+      await tester.tap(cells.at(losingSq));
+      await tester.pump();
+      if (find.textContaining('AI replying').evaluate().isNotEmpty) {
+        await tester.pump(const Duration(milliseconds: 1100));
+      }
+    }
+    expect(find.textContaining('Solved!'), findsOneWidget);
+    expect(SolvedPuzzleStore.instance.isSolved(p8.id), isTrue);
+  });
+
+  testWidgets('GameScreen shows PASS banner and holds 1 second on forced pass', (tester) async {
+    final engine = createOthelloEngine();
+    final b2Puzzles =
+        (await tester.runAsync(() => loadTierPuzzles(kEndgameTiers.first)))!;
+
+    late ({BigInt black, BigInt white, PlayerColor turn, int? lastMove}) passState;
+    int? passMoveSq;
+    for (final p in b2Puzzles) {
+      final st = replayTranscript(engine, p.transcript);
+      final me = st.turn == PlayerColor.black ? st.black : st.white;
+      final opp = st.turn == PlayerColor.black ? st.white : st.black;
+      var legal = engine.legalMoves(me, opp);
+      while (legal != BigInt.zero) {
+        final sq = legal.bitLength - 1;
+        legal &= ~(BigInt.one << sq);
+        final app = engine.applyMove(me, opp, sq);
+        if (engine.legalMoves(app.nextOpp, app.nextMe) == BigInt.zero &&
+            engine.legalMoves(app.nextMe, app.nextOpp) != BigInt.zero) {
+          passState = st;
+          passMoveSq = sq;
+          break;
+        }
+      }
+      if (passMoveSq != null) break;
+    }
+    expect(passMoveSq, isNotNull);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.vsCpu,
+          format: GameFormat.standard5m,
+          humanColor: passState.turn,
+          initialBlack: passState.black,
+          initialWhite: passState.white,
+          initialTurn: passState.turn,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(passMoveSq!));
+    await tester.pump();
+    await tester.tap(cells.at(passMoveSq));
+    await tester.pump();
+
+    // PASS banner shows immediately and holds through 500ms, clearing after 1s.
+    expect(find.text('PASS'), findsOneWidget);
+    expect(find.textContaining('Pass!'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('PASS'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('PASS'), findsNothing);
+  });
+
+  testWidgets('GameScreen enforces 0.75s gap before AI move and Undo recovers cleanly from timeout',
+      (tester) async {
+    final engine = createOthelloEngine();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.vsCpu,
+          format: GameFormat.standard5m,
+          cpuLevel: 1, // Club
+          humanColor: PlayerColor.black,
+          timeControl: const TimeControl(baseMs: 1500, incrementMs: 0),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('0:02'), findsNWidgets(2));
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    // Play Black's first move on C4 (sq 19).
+    await tester.ensureVisible(cells.at(19));
+    await tester.pump();
+    await tester.tap(cells.at(19));
+    await tester.pump();
+
+    // AI should still be holding at 400ms (0.75s gap) before replying.
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Rust Engine thinking...'), findsOneWidget);
+
+    // After 0.75s gap completes, AI plays and White's 1.5s clock ticked down to 0:01 while Black remains 0:02.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump();
+    expect(find.text('Rust Engine thinking...'), findsNothing);
+    expect(find.text('4 discs'), findsNothing); // Both moves (human + AI) updated disc counts.
+    expect(find.text('0:01'), findsOneWidget); // White deducted 0.5s -> 1.0s (0:01)
+    expect(find.text('0:02'), findsOneWidget); // Black still has 1.5s (0:02)
+
+    // Let Black's 1500ms clock expire -> 'White wins on time'.
+    await tester.pump(const Duration(milliseconds: 1750));
+    expect(find.text('White wins on time'), findsOneWidget);
+
+    // Tapping Undo restores previous move & clock so game stays live instead of re-expiring.
+    await tester.ensureVisible(find.text('Undo'));
+    await tester.pump();
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    expect(find.text('White wins on time'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('White wins on time'), findsNothing);
+  });
+
+  testWidgets('Unbeatable v2 AI Assistant highlights recommended move in red and toggles cleanly',
+      (tester) async {
+    final engine = createOthelloEngine();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.vsCpu,
+          format: GameFormat.standard5m,
+          cpuLevel: 1, // Club
+          humanColor: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Assistant'), findsOneWidget);
+    expect(find.text('Resign'), findsNothing);
+    expect(find.textContaining('Red dot on board'), findsNothing);
+
+    // Wait for isolate to finish Unbeatable v2 recommendation
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+      final bw = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));
+      if (bw.assistMoveSq != null) break;
+    }
+
+    final boardWidget = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));
+    expect(boardWidget.assistMoveSq, isNotNull);
+    final legal = engine.legalMoves(kInitialBlack, kInitialWhite);
+    expect(hasBit(legal, boardWidget.assistMoveSq!), isTrue);
+
+    await tester.ensureVisible(find.text('Assistant'));
+    await tester.pump();
+    await tester.tap(find.text('Assistant'));
+    await tester.pump();
+    final boardOff = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));
+    expect(boardOff.assistMoveSq, isNull);
+  });
+}

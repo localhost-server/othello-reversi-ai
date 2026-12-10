@@ -1,0 +1,873 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../engine/engine.dart';
+import '../widgets/accuracy_chart.dart';
+import '../widgets/othello_board.dart';
+
+enum MatchMode { vsCpu, passAndPlay, online }
+
+class GameScreen extends StatefulWidget {
+  const GameScreen({
+    super.key,
+    required this.engine,
+    required this.mode,
+    required this.format,
+    this.cpuLevel = 5,
+    this.humanColor = PlayerColor.black,
+    this.timeControl = const TimeControl(),
+    this.initialOnlineState,
+    this.onOnlineMove,
+    this.onOnlineResign,
+    this.passHoldDuration = const Duration(seconds: 1),
+    this.cpuMoveDelay = const Duration(milliseconds: 750),
+    this.initialBlack,
+    this.initialWhite,
+    this.initialTurn,
+  });
+
+  final OthelloEngine engine;
+  final MatchMode mode;
+  final GameFormat format;
+  final int cpuLevel;
+  final PlayerColor humanColor;
+  final TimeControl timeControl;
+  final Map<String, dynamic>? initialOnlineState;
+  final ValueChanged<int>? onOnlineMove;
+  final VoidCallback? onOnlineResign;
+  final Duration passHoldDuration;
+  final Duration cpuMoveDelay;
+  final BigInt? initialBlack;
+  final BigInt? initialWhite;
+  final PlayerColor? initialTurn;
+
+  @override
+  State<GameScreen> createState() => _GameScreenState();
+}
+
+class _GameScreenState extends State<GameScreen> {
+  late BigInt _black;
+  late BigInt _white;
+  late PlayerColor _turn;
+  late int _blackTimeMs;
+  late int _whiteTimeMs;
+  int? _lastMove;
+  bool _finished = false;
+  bool _resigned = false;
+  PlayerColor? _resignWinner;
+  bool _cpuThinking = false;
+  bool _holdingPass = false;
+  String? _passBanner;
+  bool _showHeatmap = false;
+  bool _showEvalBar = true;
+  bool _v2AssistEnabled = true;
+  int? _assistMoveSq;
+  int _evalBlackCp = 0;
+  int? _bestHintSq;
+  Map<int, int>? _moveScores;
+  String _statusNote = '';
+  int _lastNodes = 0;
+  int _lastDepth = 0;
+  bool _lastExact = false;
+  int _matchGeneration = 0;
+
+  final List<({BigInt black, BigInt white, PlayerColor turn, int? lastMove, int blackTimeMs, int whiteTimeMs})> _snapshots = [];
+  final List<MoveHistoryEntry> _history = [];
+  int? _reviewIndex;
+  Timer? _clockTimer;
+  Timer? _passTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _resetGame();
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    _passTimer?.cancel();
+    super.dispose();
+  }
+
+  void _resetGame() {
+    _clockTimer?.cancel();
+    _passTimer?.cancel();
+    _matchGeneration++;
+    _cpuThinking = false;
+    _holdingPass = false;
+    _passBanner = null;
+    _history.clear();
+    _snapshots.clear();
+    _reviewIndex = null;
+    _finished = false;
+    _resigned = false;
+    _resignWinner = null;
+    _showHeatmap = false;
+    _bestHintSq = null;
+    _assistMoveSq = null;
+    _moveScores = null;
+    _blackTimeMs = widget.format == GameFormat.blitz1m
+        ? 60000
+        : widget.timeControl.baseMs;
+    _whiteTimeMs = _blackTimeMs;
+
+    if (widget.initialBlack != null && widget.initialWhite != null) {
+      _black = widget.initialBlack!;
+      _white = widget.initialWhite!;
+      _turn = widget.initialTurn ?? PlayerColor.black;
+      _lastMove = null;
+      _statusNote = '';
+    } else if (widget.format == GameFormat.xot) {
+      final xot = widget.engine.generateXot(
+        seed: DateTime.now().microsecondsSinceEpoch,
+        plies: 8,
+      );
+      _black = xot.black;
+      _white = xot.white;
+      _turn = xot.turn;
+      _lastMove = xot.moves.isNotEmpty ? xot.moves.last : null;
+      _statusNote = 'XOT balanced start (${xot.moves.map(squareName).join(" ")})';
+    } else {
+      _black = kInitialBlack;
+      _white = kInitialWhite;
+      _turn = PlayerColor.black;
+      _lastMove = null;
+      _statusNote = '';
+    }
+
+    _snapshots.add((
+      black: _black,
+      white: _white,
+      turn: _turn,
+      lastMove: _lastMove,
+      blackTimeMs: _blackTimeMs,
+      whiteTimeMs: _whiteTimeMs,
+    ));
+    _updateEval();
+    _startClock();
+    _maybeTriggerCpu();
+    _maybeComputeV2Assist();
+  }
+
+  void _startClock() {
+    _clockTimer?.cancel();
+    _clockTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (_finished || _holdingPass || !mounted) return;
+      setState(() {
+        if (_turn == PlayerColor.black) {
+          _blackTimeMs = (_blackTimeMs - 250).clamp(0, 3600000);
+          if (_blackTimeMs == 0) {
+            _finished = true;
+            _resignWinner = PlayerColor.white;
+            _statusNote = 'Black ran out of time';
+            _clockTimer?.cancel();
+          }
+        } else {
+          _whiteTimeMs = (_whiteTimeMs - 250).clamp(0, 3600000);
+          if (_whiteTimeMs == 0) {
+            _finished = true;
+            _resignWinner = PlayerColor.black;
+            _statusNote = 'White ran out of time';
+            _clockTimer?.cancel();
+          }
+        }
+      });
+    });
+  }
+
+  void _updateEval() {
+    final raw = widget.engine.evaluateHeuristic(_black, _white, _turn);
+    _evalBlackCp = _turn == PlayerColor.black ? raw : -raw;
+    if (_showHeatmap) {
+      _moveScores = widget.engine.analyzeMoves(_black, _white, _turn, depth: 4);
+      if (_moveScores!.isNotEmpty) {
+        _bestHintSq = _moveScores!.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+      }
+    }
+  }
+
+  bool get _canModifyHistory =>
+      widget.mode != MatchMode.online && !_cpuThinking && !_holdingPass && _snapshots.length > 1;
+
+  bool get _isHumanTurn {
+    if (_cpuThinking || _holdingPass || widget.mode == MatchMode.online) return false;
+    if (_reviewIndex != null) {
+      final snap = _snapshots[_reviewIndex!];
+      if (widget.mode == MatchMode.passAndPlay) return true;
+      return snap.turn == widget.humanColor;
+    }
+    if (_finished) return false;
+    if (widget.mode == MatchMode.passAndPlay) return true;
+    if (widget.mode == MatchMode.vsCpu) return _turn == widget.humanColor;
+    return false;
+  }
+
+  void _resumeFromSnapshot(int targetIdx, {bool triggerCpu = true}) {
+    final idx = targetIdx.clamp(0, _snapshots.length - 1);
+    final snap = _snapshots[idx];
+    _snapshots.removeRange(idx + 1, _snapshots.length);
+    if (_history.length > idx) {
+      _history.removeRange(idx, _history.length);
+    }
+    _black = snap.black;
+    _white = snap.white;
+    _turn = snap.turn;
+    _lastMove = snap.lastMove;
+    _blackTimeMs = snap.blackTimeMs > 0 ? snap.blackTimeMs : 5000;
+    _whiteTimeMs = snap.whiteTimeMs > 0 ? snap.whiteTimeMs : 5000;
+    _matchGeneration++;
+    _cpuThinking = false;
+    _passTimer?.cancel();
+    _holdingPass = false;
+    _passBanner = null;
+    _finished = false;
+    _resigned = false;
+    _resignWinner = null;
+    _reviewIndex = null;
+    _moveScores = null;
+    _bestHintSq = null;
+    _assistMoveSq = null;
+    _statusNote = '';
+    _updateEval();
+    _startClock();
+    if (triggerCpu) {
+      _maybeTriggerCpu();
+    }
+    _maybeComputeV2Assist();
+  }
+
+  void _undoMove() {
+    if (!_canModifyHistory) return;
+    if (_reviewIndex != null && _reviewIndex! < _snapshots.length - 1) {
+      _resumeFromSnapshot(_reviewIndex!);
+      return;
+    }
+    if (widget.mode == MatchMode.passAndPlay) {
+      _resumeFromSnapshot(_snapshots.length - 2);
+      return;
+    }
+    // In vsCpu, step back to the human player's most recent decision point
+    for (var i = _snapshots.length - 2; i >= 0; i--) {
+      if (_snapshots[i].turn == widget.humanColor) {
+        _resumeFromSnapshot(i);
+        return;
+      }
+    }
+    _resumeFromSnapshot(0);
+  }
+
+  Future<void> _maybeTriggerCpu() async {
+    if (widget.mode != MatchMode.vsCpu || _finished || _holdingPass || _turn == widget.humanColor) {
+      return;
+    }
+    final gen = _matchGeneration;
+    setState(() {
+      _cpuThinking = true;
+    });
+
+    final b = _black;
+    final w = _white;
+    final t = _turn;
+    final profile = kCpuProfiles.firstWhere(
+      (p) => p.level == widget.cpuLevel,
+      orElse: () => kCpuProfiles.last,
+    );
+    final lvl = profile.engineLevel;
+    final eng = widget.engine;
+
+    final delayFuture = Future<void>.delayed(widget.cpuMoveDelay);
+    final searchFuture = compute(_runSearchIsolate, (
+      black: b,
+      white: w,
+      turn: t,
+      level: lvl,
+      eng: eng,
+    ));
+
+    final res = await searchFuture;
+    await delayFuture;
+
+    if (!mounted || _finished || gen != _matchGeneration) return;
+    setState(() {
+      _cpuThinking = false;
+      _lastNodes = res.nodesSearched;
+      _lastDepth = res.depthReached;
+      _lastExact = res.isExact;
+      if (res.bestMove >= 0) {
+        _applySquare(res.bestMove, engineEval: res.scoreCp);
+      }
+    });
+  }
+
+  Future<void> _maybeComputeV2Assist() async {
+    if (!_v2AssistEnabled ||
+        _finished ||
+        _holdingPass ||
+        _cpuThinking ||
+        widget.mode == MatchMode.online ||
+        !_isHumanTurn) {
+      return;
+    }
+    final gen = _matchGeneration;
+    final b = _black;
+    final w = _white;
+    final t = _turn;
+    final me = t == PlayerColor.black ? b : w;
+    final opp = t == PlayerColor.black ? w : b;
+    if (widget.engine.legalMoves(me, opp) == BigInt.zero) return;
+
+    if (mounted) {
+      setState(() {
+        _assistMoveSq = null;
+      });
+    }
+
+    final res = await compute(_runAssistIsolate, (
+      black: b,
+      white: w,
+      turn: t,
+    ));
+
+    if (!mounted || _finished || gen != _matchGeneration || !_v2AssistEnabled) {
+      return;
+    }
+    if (b != _black || w != _white || t != _turn) return;
+
+    setState(() {
+      if (res.bestMove >= 0) {
+        _assistMoveSq = res.bestMove;
+      }
+    });
+  }
+
+  static EngineSearchResult _runAssistIsolate(
+    ({BigInt black, BigInt white, PlayerColor turn}) args,
+  ) {
+    final e = createOthelloEngine();
+    // Always powered by Unbeatable v2 (level 9)
+    return e.search(args.black, args.white, args.turn, 9, maxTimeMs: 450);
+  }
+
+  static EngineSearchResult _runSearchIsolate(
+    ({BigInt black, BigInt white, PlayerColor turn, int level, OthelloEngine eng}) args,
+  ) {
+    final e = createOthelloEngine();
+    return e.search(
+    args.black,
+    args.white,
+    args.turn,
+    args.level,
+    maxTimeMs: args.level >= 9 ? 1500 : (args.level == 8 ? 1400 : 1200),
+  );
+  }
+
+  void _applySquare(int sq, {int? engineEval}) {
+    final me = _turn == PlayerColor.black ? _black : _white;
+    final opp = _turn == PlayerColor.black ? _white : _black;
+    final applied = widget.engine.applyMove(me, opp, sq);
+    if (applied.flips == BigInt.zero) return;
+
+    // Evaluate move quality for accuracy chart (lightweight depth 3)
+    var lossCp = 0;
+    var bestSq = sq;
+    if (widget.mode != MatchMode.online && popCount64(_black | _white) < 58) {
+      final scores = widget.engine.analyzeMoves(_black, _white, _turn, depth: 3);
+      if (scores.isNotEmpty) {
+        final bestEntry = scores.entries.reduce((a, b) => a.value >= b.value ? a : b);
+        bestSq = bestEntry.key;
+        final playedScore = scores[sq] ?? bestEntry.value;
+        lossCp = (bestEntry.value - playedScore).clamp(0, 3000);
+      }
+    }
+
+    if (_turn == PlayerColor.black) {
+      _black = applied.nextMe;
+      _white = applied.nextOpp;
+      _blackTimeMs += widget.timeControl.incrementMs;
+    } else {
+      _white = applied.nextMe;
+      _black = applied.nextOpp;
+      _whiteTimeMs += widget.timeControl.incrementMs;
+    }
+
+    final mover = _turn;
+    _lastMove = sq;
+
+    var forcedPass = false;
+    var nextTurn = _turn.opposite;
+    final nextMe = nextTurn == PlayerColor.black ? _black : _white;
+    final nextOpp = nextTurn == PlayerColor.black ? _white : _black;
+
+    if (widget.engine.legalMoves(nextMe, nextOpp) == BigInt.zero) {
+      if (widget.engine.legalMoves(nextOpp, nextMe) == BigInt.zero) {
+        _finished = true;
+        _clockTimer?.cancel();
+        _statusNote = 'Game complete';
+      } else {
+        final passedWho = widget.mode == MatchMode.vsCpu
+            ? (nextTurn == widget.humanColor ? 'You' : 'Rust AI')
+            : nextTurn.label;
+        _passBanner = '$passedWho (${nextTurn.label}) has no legal moves';
+        _statusNote = 'Pass! $passedWho (${nextTurn.label}) has no legal moves';
+        nextTurn = _turn;
+        forcedPass = true;
+        _holdingPass = true;
+      }
+    } else {
+      _statusNote = '';
+    }
+
+    _turn = nextTurn;
+    _moveScores = null;
+    _bestHintSq = null;
+    _assistMoveSq = null;
+    _updateEval();
+    _snapshots.add((
+      black: _black,
+      white: _white,
+      turn: _turn,
+      lastMove: _lastMove,
+      blackTimeMs: _blackTimeMs,
+      whiteTimeMs: _whiteTimeMs,
+    ));
+    _history.add(MoveHistoryEntry(
+      sq: sq,
+      mover: mover,
+      evalBlackCp: engineEval != null
+          ? (mover == PlayerColor.black ? engineEval : -engineEval)
+          : _evalBlackCp,
+      bestSq: bestSq,
+      evalLossCp: lossCp,
+    ));
+
+    if (!_finished) {
+      if (forcedPass) {
+        _passTimer?.cancel();
+        _passTimer = Timer(widget.passHoldDuration, () {
+          if (!mounted || _finished) return;
+          setState(() {
+            _holdingPass = false;
+            _passBanner = null;
+          });
+          _maybeTriggerCpu();
+          _maybeComputeV2Assist();
+        });
+      } else {
+        _maybeTriggerCpu();
+        _maybeComputeV2Assist();
+      }
+    }
+  }
+
+  String _formatClock(int ms) {
+    final totalSec = (ms / 1000).ceil();
+    final m = totalSec ~/ 60;
+    final s = totalSec % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = _reviewIndex != null ? _snapshots[_reviewIndex!] : null;
+    final dispBlack = shown?.black ?? _black;
+    final dispWhite = shown?.white ?? _white;
+    final dispTurn = shown?.turn ?? _turn;
+    final dispLast = shown?.lastMove ?? _lastMove;
+
+    final bCount = popCount64(dispBlack);
+    final wCount = popCount64(dispWhite);
+    final legal = _isHumanTurn
+        ? widget.engine.legalMoves(
+            dispTurn == PlayerColor.black ? dispBlack : dispWhite,
+            dispTurn == PlayerColor.black ? dispWhite : dispBlack,
+          )
+        : BigInt.zero;
+
+    final profile = kCpuProfiles.firstWhere(
+      (p) => p.level == widget.cpuLevel,
+      orElse: () => kCpuProfiles.last,
+    );
+
+    String resultText = '';
+    if (_finished) {
+      if (_resigned && _resignWinner != null) {
+        resultText = '${_resignWinner!.label} wins by resignation';
+      } else if (_resignWinner != null) {
+        resultText = '${_resignWinner!.label} wins on time';
+      } else if (bCount > wCount) {
+        resultText = 'Black wins $bCount – $wCount';
+      } else if (wCount > bCount) {
+        resultText = 'White wins $wCount – $bCount';
+      } else {
+        resultText = 'Draw $bCount – $wCount';
+      }
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.mode == MatchMode.vsCpu
+              ? 'vs ${profile.name} (Lv.${profile.level})'
+              : widget.format.title,
+          style: const TextStyle(fontSize: 16),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Unbeatable v2 AI Assistant (Red)',
+            icon: Icon(
+              _v2AssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
+              color: _v2AssistEnabled ? Colors.redAccent : null,
+            ),
+            onPressed: _finished || widget.mode == MatchMode.online
+                ? null
+                : () {
+                    setState(() {
+                      _v2AssistEnabled = !_v2AssistEnabled;
+                      if (!_v2AssistEnabled) {
+                        _assistMoveSq = null;
+                      }
+                    });
+                    if (_v2AssistEnabled) {
+                      _maybeComputeV2Assist();
+                    }
+                  },
+          ),
+          IconButton(
+            tooltip: 'Hint Heatmap',
+            icon: Icon(_showHeatmap ? Icons.lightbulb : Icons.lightbulb_outline,
+                color: _showHeatmap ? Colors.amberAccent : null),
+            onPressed: _finished
+                ? null
+                : () {
+                    setState(() {
+                      _showHeatmap = !_showHeatmap;
+                      if (_showHeatmap) {
+                        _updateEval();
+                      } else {
+                        _moveScores = null;
+                        _bestHintSq = null;
+                      }
+                    });
+                  },
+          ),
+          IconButton(
+            tooltip: 'Toggle Eval Bar',
+            icon: Icon(_showEvalBar ? Icons.bar_chart : Icons.bar_chart_outlined),
+            onPressed: () => setState(() => _showEvalBar = !_showEvalBar),
+          ),
+          IconButton(
+            tooltip: 'Restart',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => setState(_resetGame),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _topPlayerCard(bCount, wCount, dispTurn),
+                        if (_showEvalBar) ...[
+                          const SizedBox(height: 8),
+                          EvalBarWidget(evalBlackCp: _evalBlackCp),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OthelloBoardWidget(
+                    black: dispBlack,
+                    white: dispWhite,
+                    legalMask: legal,
+                    lastMove: dispLast,
+                    moveScores: _moveScores,
+                    showHeatmap: _showHeatmap,
+                    bestMoveHint: _bestHintSq,
+                    assistMoveSq: (_reviewIndex == null && _v2AssistEnabled && _isHumanTurn)
+                        ? _assistMoveSq
+                        : null,
+                    interactive: _isHumanTurn,
+                    passBanner: _passBanner,
+                    onSquareTap: (sq) => setState(() {
+                      if (_reviewIndex != null) {
+                        _resumeFromSnapshot(_reviewIndex!, triggerCpu: false);
+                      }
+                      _applySquare(sq);
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _bottomPlayerCard(bCount, wCount, dispTurn),
+                        const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _finished
+                              ? resultText
+                              : (_cpuThinking
+                                  ? 'Rust Engine thinking...'
+                                  : (_statusNote.isNotEmpty
+                                      ? _statusNote
+                                      : '${dispTurn.label} to move')),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: _finished ? Colors.amberAccent : Colors.white,
+                          ),
+                        ),
+                      ),
+                      if (_lastNodes > 0)
+                        Text(
+                          _lastExact
+                              ? '${widget.engine.backendName.contains("Rust") ? "Rust" : "Dart"} · EXACT d=$_lastDepth'
+                              : '${widget.engine.backendName.contains("Rust") ? "Rust" : "Dart"} · d=$_lastDepth · ${_lastNodes}n',
+                          style: const TextStyle(fontSize: 11, color: Colors.white54),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (!_finished && widget.mode == MatchMode.online)
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            setState(() {
+                              _finished = true;
+                              _resigned = true;
+                              _resignWinner = widget.humanColor.opposite;
+                              _clockTimer?.cancel();
+                            });
+                          },
+                          icon: const Icon(Icons.flag_outlined, size: 18),
+                          label: const Text('Resign'),
+                        ),
+                      if (_finished)
+                        FilledButton.icon(
+                          onPressed: () => setState(_resetGame),
+                          icon: const Icon(Icons.replay, size: 18),
+                          label: const Text('Play Again'),
+                        ),
+                      if (widget.mode != MatchMode.online && !_finished)
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _v2AssistEnabled ? Colors.redAccent : null,
+                            side: _v2AssistEnabled
+                                ? const BorderSide(color: Colors.redAccent)
+                                : null,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _v2AssistEnabled = !_v2AssistEnabled;
+                              if (!_v2AssistEnabled) {
+                                _assistMoveSq = null;
+                              }
+                            });
+                            if (_v2AssistEnabled) {
+                              _maybeComputeV2Assist();
+                            }
+                          },
+                          icon: Icon(
+                            _v2AssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Assistant'),
+                        ),
+                      if (widget.mode != MatchMode.online)
+                        OutlinedButton.icon(
+                          onPressed: _canModifyHistory
+                              ? () => setState(_undoMove)
+                              : null,
+                          icon: const Icon(Icons.undo, size: 18),
+                          label: Text(
+                            _reviewIndex != null && _reviewIndex! < _snapshots.length - 1
+                                ? 'Play Here'
+                                : 'Undo',
+                          ),
+                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.first_page),
+                            onPressed: _snapshots.length > 1
+                                ? () => setState(() => _reviewIndex = 0)
+                                : null,
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.chevron_left),
+                            onPressed: _snapshots.length > 1
+                                ? () => setState(() {
+                                      final cur = _reviewIndex ?? (_snapshots.length - 1);
+                                      _reviewIndex = (cur - 1).clamp(0, _snapshots.length - 1);
+                                    })
+                                : null,
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.chevron_right),
+                            onPressed: _reviewIndex != null
+                                ? () => setState(() {
+                                      if (_reviewIndex! + 1 >= _snapshots.length - 1) {
+                                        _reviewIndex = null;
+                                      } else {
+                                        _reviewIndex = _reviewIndex! + 1;
+                                      }
+                                    })
+                                : null,
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.last_page),
+                            onPressed: _reviewIndex != null
+                                ? () => setState(() => _reviewIndex = null)
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Accuracy & Advantage Graph (red dots = blunders)',
+                    style: TextStyle(fontSize: 12, color: Colors.white70),
+                  ),
+                  const SizedBox(height: 6),
+                  AccuracyChart(history: _history),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _topPlayerCard(int bCount, int wCount, PlayerColor active) {
+    final topIsBlack = widget.mode == MatchMode.passAndPlay
+        ? false
+        : widget.humanColor == PlayerColor.white;
+    final topColor = topIsBlack ? PlayerColor.black : PlayerColor.white;
+    final title = switch (widget.mode) {
+      MatchMode.vsCpu => 'Rust AI (${topColor.label})',
+      MatchMode.online => 'Opponent (${topColor.label})',
+      MatchMode.passAndPlay => 'Player 2 (${topColor.label})',
+    };
+    return _playerCard(
+      title: title,
+      count: topIsBlack ? bCount : wCount,
+      clock: _formatClock(topIsBlack ? _blackTimeMs : _whiteTimeMs),
+      isBlack: topIsBlack,
+      isTurn: !_finished && active == topColor,
+    );
+  }
+
+  Widget _bottomPlayerCard(int bCount, int wCount, PlayerColor active) {
+    final bottomIsBlack = widget.mode == MatchMode.passAndPlay
+        ? true
+        : widget.humanColor == PlayerColor.black;
+    final bottomColor = bottomIsBlack ? PlayerColor.black : PlayerColor.white;
+    final title = switch (widget.mode) {
+      MatchMode.vsCpu => 'You (${bottomColor.label})',
+      MatchMode.online => 'You (${bottomColor.label})',
+      MatchMode.passAndPlay => 'Player 1 (${bottomColor.label})',
+    };
+    return _playerCard(
+      title: title,
+      count: bottomIsBlack ? bCount : wCount,
+      clock: _formatClock(bottomIsBlack ? _blackTimeMs : _whiteTimeMs),
+      isBlack: bottomIsBlack,
+      isTurn: !_finished && active == bottomColor,
+    );
+  }
+
+  Widget _playerCard({
+    required String title,
+    required int count,
+    required String clock,
+    required bool isBlack,
+    required bool isTurn,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: isTurn ? const Color(0xFF1A342B) : const Color(0xFF171E26),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isTurn ? Colors.tealAccent : Colors.white12,
+          width: isTurn ? 1.5 : 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isBlack ? Colors.black : Colors.white,
+              border: Border.all(color: Colors.white38),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, color: Colors.white70),
+                ),
+                Text(
+                  '$count discs',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+          if (isTurn)
+            Container(
+              margin: const EdgeInsets.only(right: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.tealAccent.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: const Text(
+                'Turn',
+                style: TextStyle(fontSize: 11, color: Colors.tealAccent, fontWeight: FontWeight.w600),
+              ),
+            ),
+          Text(
+            clock,
+            style: const TextStyle(
+              fontFeatures: [FontFeature.tabularFigures()],
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

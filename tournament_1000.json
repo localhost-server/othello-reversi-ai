@@ -1,0 +1,138 @@
+{
+  "total_done": 1000,
+  "elapsed_sec": 3135.5,
+  "pairs": {
+    "Club_vs_Advanced": {
+      "a": "Club",
+      "b": "Advanced",
+      "a_wins": 27,
+      "b_wins": 68,
+      "draws": 5,
+      "avg_diff_a": -11.61,
+      "seconds": 4.9
+    },
+    "Club_vs_Master": {
+      "a": "Club",
+      "b": "Master",
+      "a_wins": 29,
+      "b_wins": 67,
+      "draws": 4,
+      "avg_diff_a": -10.77,
+      "seconds": 33.0
+    },
+    "Advanced_vs_Master": {
+      "a": "Advanced",
+      "b": "Master",
+      "a_wins": 46,
+      "b_wins": 50,
+      "draws": 4,
+      "avg_diff_a": -3.45,
+      "seconds": 34.2
+    },
+    "Club_vs_Grandmaster": {
+      "a": "Club",
+      "b": "Grandmaster",
+      "a_wins": 24,
+      "b_wins": 70,
+      "draws": 6,
+      "avg_diff_a": -16.9,
+      "seconds": 280.5
+    },
+    "Advanced_vs_Grandmaster": {
+      "a": "Advanced",
+      "b": "Grandmaster",
+      "a_wins": 30,
+      "b_wins": 63,
+      "draws": 7,
+      "avg_diff_a": -8.54,
+      "seconds": 282.8
+    },
+    "Master_vs_Grandmaster": {
+      "a": "Master",
+      "b": "Grandmaster",
+      "a_wins": 38,
+      "b_wins": 59,
+      "draws": 3,
+      "avg_diff_a": -5.23,
+      "seconds": 285.4
+    },
+    "Club_vs_Unbeatable": {
+      "a": "Club",
+      "b": "Unbeatable",
+      "a_wins": 12,
+      "b_wins": 87,
+      "draws": 1,
+      "avg_diff_a": -29.25,
+      "seconds": 486.1
+    },
+    "Advanced_vs_Unbeatable": {
+      "a": "Advanced",
+      "b": "Unbeatable",
+      "a_wins": 27,
+      "b_wins": 68,
+      "draws": 5,
+      "avg_diff_a": -16.03,
+      "seconds": 484.2
+    },
+    "Master_vs_Unbeatable": {
+      "a": "Master",
+      "b": "Unbeatable",
+      "a_wins": 29,
+      "b_wins": 66,
+      "draws": 5,
+      "avg_diff_a": -12.34,
+      "seconds": 501.5
+    },
+    "Grandmaster_vs_Unbeatable": {
+      "a": "Grandmaster",
+      "b": "Unbeatable",
+      "a_wins": 41,
+      "b_wins": 57,
+      "draws": 2,
+      "avg_diff_a": -3.33,
+      "seconds": 742.8
+    }
+  },
+  "standings": {
+    "4": {
+      "name": "Club",
+      "played": 400,
+      "wins": 92,
+      "losses": 292,
+      "draws": 16,
+      "disc_diff_sum": -6853
+    },
+    "5": {
+      "name": "Advanced",
+      "played": 400,
+      "wins": 171,
+      "losses": 208,
+      "draws": 21,
+      "disc_diff_sum": -1641
+    },
+    "6": {
+      "name": "Master",
+      "played": 400,
+      "wins": 184,
+      "losses": 200,
+      "draws": 16,
+      "disc_diff_sum": -335
+    },
+    "7": {
+      "name": "Grandmaster",
+      "played": 400,
+      "wins": 233,
+      "losses": 149,
+      "draws": 18,
+      "disc_diff_sum": 2734
+    },
+    "8": {
+      "name": "Unbeatable",
+      "played": 400,
+      "wins": 278,
+      "losses": 109,
+      "draws": 13,
+      "disc_diff_sum": 6095
+    }
+  }
+}

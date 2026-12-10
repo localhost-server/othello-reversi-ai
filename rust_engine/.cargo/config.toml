@@ -1,0 +1,9 @@
+[target.aarch64-linux-android]
+linker = "/usr/bin/clang"
+rustflags = [
+  "-C", "link-arg=--target=aarch64-linux-android24",
+  "-C", "link-arg=--sysroot=/home/bro/android-sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot",
+  "-C", "link-arg=-fuse-ld=lld",
+  "-C", "link-arg=-Wl,-z,max-page-size=16384",
+  "-C", "link-arg=-L/home/bro/android-sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/19/lib/linux/aarch64",
+]
