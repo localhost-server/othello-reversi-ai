@@ -45,12 +45,8 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
   static const String _kofiUrl = 'https://ko-fi.com/kaliansh';
   static const String _btcAddr = '12ED71no1Xxs7k6DXEpXTexakyisvhtGXf';
   static const String _ethAddr = '0x9d7fa4d4b1daad6464d64851fa021f49f6e54836';
-  static const String _devEmail = 'dev.kali.ansh@gmail.com';
   static const String _devGithub = 'https://github.com/localhost-server';
   static const String _repoUrl = 'https://github.com/localhost-server/othello-reversi-ai';
-  static const String _brocodeUrl = 'https://github.com/localhost-server/brocode-linux';
-  static const String _termonUrl = 'https://github.com/localhost-server/Termon';
-  static const String _torgridUrl = 'https://github.com/localhost-server/TorGrid';
   static const String _blogsUrl = 'https://localhost-server.github.io/blogs/posts/othello-reversi-ai/';
 
   Future<void> _openExternalUrl(String url) async {
@@ -456,65 +452,6 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
                               style: TextStyle(fontSize: 11.5)),
                           trailing: const Icon(Icons.open_in_new, size: 16),
                           onTap: () => _openExternalUrl(_blogsUrl),
-                        ),
-                        ListTile(
-                          dense: true,
-                          leading: Icon(Icons.mail_outline, color: spec.primaryAccent, size: 20),
-                          title: const Text('Contact Developer'),
-                          subtitle: const Text(_devEmail, style: TextStyle(fontSize: 11.5)),
-                          trailing: IconButton(
-                            tooltip: 'Copy Email',
-                            icon: const Icon(Icons.copy, size: 16),
-                            onPressed: () => _copyText(_devEmail, 'Email copied: $_devEmail'),
-                          ),
-                          onTap: () => _openExternalUrl('mailto:$_devEmail'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'More Open-Source Projects',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: Icon(Icons.terminal, color: spec.primaryAccent),
-                          title: const Text('BroCode Linux (BroCU)',
-                              style: TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: const Text(
-                            'Ubuntu 24.04 ARM64 Linux developer environment, zero-root Vulkan GPU & hardware bridge on Android',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                          trailing: const Icon(Icons.open_in_new, size: 16),
-                          onTap: () => _openExternalUrl(_brocodeUrl),
-                        ),
-                        const Divider(height: 1),
-                        ListTile(
-                          leading: Icon(Icons.tab, color: spec.secondaryAccent),
-                          title: const Text('Termon',
-                              style: TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: const Text(
-                            'Fast, 100% offline browser-style native desktop terminal with persistent Rust PTY daemon & Live Undo Grace',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                          trailing: const Icon(Icons.open_in_new, size: 16),
-                          onTap: () => _openExternalUrl(_termonUrl),
-                        ),
-                        const Divider(height: 1),
-                        ListTile(
-                          leading: Icon(Icons.shield_outlined, color: spec.tertiaryAccent),
-                          title: const Text('TorGrid',
-                              style: TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: const Text(
-                            'Self-healing 1,100-IP rotating Tor SOCKS5/HTTP proxy pool & split-tunnel Android VPN',
-                            style: TextStyle(fontSize: 12),
-                          ),
-                          trailing: const Icon(Icons.open_in_new, size: 16),
-                          onTap: () => _openExternalUrl(_torgridUrl),
                         ),
                       ],
                     ),

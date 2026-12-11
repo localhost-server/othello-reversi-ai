@@ -519,10 +519,8 @@ void main() {
     await tester.ensureVisible(find.text('Support Development'));
     expect(find.textContaining('ko-fi.com/kaliansh'), findsOneWidget);
     await tester.ensureVisible(find.text('Built by @localhost-server'));
-    await tester.ensureVisible(find.text('TorGrid'));
-    expect(find.text('BroCode Linux (BroCU)'), findsOneWidget);
-    expect(find.text('Termon'), findsOneWidget);
-    expect(find.text('TorGrid'), findsOneWidget);
+    expect(find.text('More Open-Source Projects'), findsNothing);
+    expect(find.text('Contact Developer'), findsNothing);
 
     AppThemeStore.instance.resetForTesting();
   });
