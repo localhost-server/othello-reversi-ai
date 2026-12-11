@@ -10,10 +10,18 @@ class AccuracyChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (history.isEmpty) {
-      return const SizedBox(
+      return Container(
         height: 90,
-        child: Center(
-          child: Text('Play moves to see evaluation & blunder chart.', style: TextStyle(color: Colors.white54)),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A161B),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFF3CEEFF).withValues(alpha: 0.14)),
+        ),
+        child: const Center(
+          child: Text(
+            'Play moves to see evaluation & blunder chart.',
+            style: TextStyle(color: Color(0xFF7B98A2)),
+          ),
         ),
       );
     }
@@ -33,23 +41,27 @@ class _EvalGraphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final bg = Paint()..color = const Color(0xFF111827);
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12));
+    canvas.drawRRect(rrect, Paint()..color = const Color(0xFF0A161B));
     canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(10)),
-      bg,
+      rrect,
+      Paint()
+        ..color = const Color(0xFF3CEEFF).withValues(alpha: 0.18)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
     );
 
     final midY = size.height / 2;
     final zeroPaint = Paint()
-      ..color = Colors.white24
+      ..color = const Color(0xFF3CEEFF).withValues(alpha: 0.2)
       ..strokeWidth = 1;
     canvas.drawLine(Offset(0, midY), Offset(size.width, midY), zeroPaint);
 
     final path = Path();
     final stepX = history.length > 1 ? size.width / (history.length - 1) : size.width;
     final linePaint = Paint()
-      ..color = Colors.tealAccent
-      ..strokeWidth = 2
+      ..color = const Color(0xFF3CEEFF)
+      ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke;
 
     for (var i = 0; i < history.length; i++) {
@@ -64,8 +76,8 @@ class _EvalGraphPainter extends CustomPainter {
       if (history[i].isBlunder) {
         canvas.drawCircle(
           Offset(x, y),
-          3.5,
-          Paint()..color = Colors.redAccent,
+          3.8,
+          Paint()..color = const Color(0xFFFF5A36),
         );
       }
     }

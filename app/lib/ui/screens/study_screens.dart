@@ -13,27 +13,28 @@ Widget _practicePlayerCard({
   String? trailingText,
   Color? trailingColor,
 }) {
+  final accent = isBlack ? const Color(0xFFFF6D47) : const Color(0xFF3CEEFF);
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     decoration: BoxDecoration(
-      color: isTurn ? const Color(0xFF1A342B) : const Color(0xFF171E26),
+      gradient: isTurn
+          ? LinearGradient(
+              colors: [
+                const Color(0xFF102831),
+                isBlack ? const Color(0xFF1E1417) : const Color(0xFF0D2129),
+              ],
+            )
+          : null,
+      color: isTurn ? null : const Color(0xFF0D191E),
       borderRadius: BorderRadius.circular(12),
       border: Border.all(
-        color: isTurn ? Colors.tealAccent : Colors.white12,
-        width: isTurn ? 1.5 : 1,
+        color: isTurn ? accent.withValues(alpha: 0.85) : const Color(0xFF3CEEFF).withValues(alpha: 0.14),
+        width: isTurn ? 1.4 : 1,
       ),
     ),
     child: Row(
       children: [
-        Container(
-          width: 22,
-          height: 22,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: isBlack ? Colors.black : Colors.white,
-            border: Border.all(color: Colors.white38),
-          ),
-        ),
+        OmniDiscWidget(isBlack: isBlack, size: 24),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -42,7 +43,7 @@ Widget _practicePlayerCard({
               Text(
                 title,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, color: Colors.white70),
+                style: const TextStyle(fontSize: 13, color: Color(0xFF9BB4BE)),
               ),
               Text(
                 '$count discs',
@@ -56,12 +57,13 @@ Widget _practicePlayerCard({
             margin: EdgeInsets.only(right: trailingText != null && trailingText.isNotEmpty ? 10 : 0),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: Colors.tealAccent.withValues(alpha: 0.16),
+              color: accent.withValues(alpha: 0.18),
               borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: accent.withValues(alpha: 0.45), width: 0.8),
             ),
-            child: const Text(
+            child: Text(
               'Turn',
-              style: TextStyle(fontSize: 11, color: Colors.tealAccent, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 11, color: accent, fontWeight: FontWeight.w700),
             ),
           ),
         if (trailingText != null && trailingText.isNotEmpty)
@@ -69,7 +71,7 @@ Widget _practicePlayerCard({
             trailingText,
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              color: trailingColor ?? Colors.white70,
+              color: trailingColor ?? const Color(0xFF9BB4BE),
             ),
           ),
       ],

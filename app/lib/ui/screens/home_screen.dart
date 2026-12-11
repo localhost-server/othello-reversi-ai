@@ -91,10 +91,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF103B2D), Color(0xFF0E232E)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF0E2B33), Color(0xFF0A181E), Color(0xFF1A1418)],
                   ),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.tealAccent.withValues(alpha: 0.4)),
+                  border: Border.all(color: const Color(0xFF3CEEFF).withValues(alpha: 0.45)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF3CEEFF).withValues(alpha: 0.12),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -106,7 +115,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 6),
                     Text(
                       '${selectedProfile.name} (Lv.${selectedProfile.level}): ${selectedProfile.subtitle}',
-                      style: const TextStyle(color: Colors.tealAccent),
+                      style: const TextStyle(color: Color(0xFF3CEEFF)),
                     ),
                     const SizedBox(height: 14),
                     Row(
@@ -167,26 +176,40 @@ class _HomeScreenState extends State<HomeScreen> {
               ...kCpuProfiles.reversed.map((p) {
                 final selected = p.level == _selectedCpuLevel;
                 return Card(
-                  color: selected ? const Color(0xFF15382B) : const Color(0xFF161D24),
+                  color: selected ? const Color(0xFF102A33) : const Color(0xFF0D1A20),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(
+                      color: selected
+                          ? const Color(0xFF3CEEFF).withValues(alpha: 0.65)
+                          : (p.level == 7
+                              ? const Color(0xFFFF5A36).withValues(alpha: 0.4)
+                              : const Color(0xFF3CEEFF).withValues(alpha: 0.14)),
+                      width: selected ? 1.4 : 1.0,
+                    ),
+                  ),
                   child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor: p.level == 7
-                          ? Colors.redAccent
-                          : (p.level == 6 ? Colors.amberAccent : Colors.teal),
-                      foregroundColor: p.level == 7 ? Colors.white : Colors.black,
+                          ? const Color(0xFFFF5A36)
+                          : (p.level == 6 ? const Color(0xFFF5B863) : const Color(0xFF1CA6B8)),
+                      foregroundColor: p.level == 7 ? Colors.white : const Color(0xFF041317),
                       child: Text('${p.level}', style: const TextStyle(fontWeight: FontWeight.bold)),
                     ),
                     title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(p.subtitle),
+                    subtitle: Text(
+                      p.subtitle,
+                      style: const TextStyle(color: Color(0xFF8EAAB4)),
+                    ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (selected)
                           const Padding(
                             padding: EdgeInsets.only(right: 6),
-                            child: Icon(Icons.check_circle, color: Colors.tealAccent, size: 18),
+                            child: Icon(Icons.check_circle, color: Color(0xFF3CEEFF), size: 18),
                           ),
-                        const Icon(Icons.play_arrow_rounded, color: Colors.white70),
+                        const Icon(Icons.play_arrow_rounded, color: Color(0xFF8CEEFF)),
                       ],
                     ),
                     onTap: () => _startCpuMatch(p.level),

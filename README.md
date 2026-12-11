@@ -1,6 +1,6 @@
 # Othello Reversi AI (Rust Neural Bitboard Engine + Flutter)
 
-An original, ad-free **Othello / Reversi** application powered by a **100% pure-Rust** 64-bit bitboard & Edax-pattern neural AI engine (`cdylib` via `dart:ffi`) and a **Flutter** Vulkan Impeller UI, compiled natively on Android into a compact **9.0 MB** ARM64 Release APK.
+An original, ad-free **Othello / Reversi** application powered by a **100% pure-Rust** 64-bit bitboard & Edax-pattern neural AI engine (`cdylib` via `dart:ffi`) and a **Flutter** Vulkan Impeller UI, compiled natively on Android into a compact **9.6 MB** ARM64 Release APK.
 
 ## Key Features
 - **7 Competitive Rust AI Levels (`vs Rust AI`):**
@@ -26,7 +26,7 @@ An original, ad-free **Othello / Reversi** application powered by a **100% pure-
 ## Rust Engine Benchmark Results (`Omni` vs `Unbeatable v2`)
 
 ### 500-Game Championship Benchmark (50 balanced 6-ply XOT openings × 2 color swaps = 100 games/opponent, 1 core/game)
-| Opponent | **Unbeatable v2** (`v1.0.0`) | **Omni** (`10.13`-MAE 12-Stage) | Gain |
+| Opponent | **Unbeatable v2** (Baseline) | **Omni** (`10.13`-MAE 12-Stage) | Gain |
 | :--- | :--- | :--- | :--- |
 | **Club (Lv.1)** | 97W – 2L – 1D (97.5%, `+33.50`) | **100W – 0L – 0D** (**100.0%**, `+38.48`) | **+2.5%** (0 losses) |
 | **Advanced (Lv.2)** | 84W – 12L – 4D (86.0%, `+22.38`) | **100W – 0L – 0D** (**100.0%**, `+28.00`) | **+14.0%** (0 losses) |
@@ -41,9 +41,9 @@ An original, ad-free **Othello / Reversi** application powered by a **100% pure-
 - **Master:** `97W – 2L – 1D` (**97.5%**, `+20.54` avg, White **`50W–0L–0D`**)
 - **Overall:** **`296W – 3L – 1D / 300` (`98.8%`, `+29.30` avg)** with **44% faster midgame median** (`3,860ms → 2,672ms`) and `0.0ms` median endgame latency.
 
-### 6-Core Lock-Free Lazy SMP + `8.57`-MAE Edax Anti-Symmetric Upgrade (`v1.1.0`)
+### 6-Core Lock-Free Lazy SMP + `8.57`-MAE Edax Anti-Symmetric Upgrade
 - **Lazy SMP Scaling:** Verified **5.3×–5.6×** node throughput (`424M–473M nodes/game`, `avg_d = 14.20–14.87`, `0` timeouts), flipping all `3/3` single-core losses from the 300-game suite (`Adv #13`, `Master #22`, `Master #24`) to **`3W – 0L`** (`+34, +22, +2`).
-- **Shipped `v1.1.0` Weights:** Re-trained on `3,600` elite Exact-16 games (`179,994` positions) with **4-way mirror + color-inversion anti-symmetric weight tying** and **cross-stage smoothing**, reducing validation MAE monotonically from `16.27` (Gen-1) → `14.40` → `10.28` → `10.13` → `9.70` → **`8.57` discs** (`Val RMSE = 11.18`).
+- **Shipped Weights:** Re-trained on `3,600` elite Exact-16 games (`179,994` positions) with **4-way mirror + color-inversion anti-symmetric weight tying** and **cross-stage smoothing**, reducing validation MAE monotonically from `16.27` (Gen-1) → `14.40` → `10.28` → `10.13` → `9.70` → **`8.57` discs** (`Val RMSE = 11.18`).
 
 ## Repository Structure
 - `rust_engine/` — Native Rust bitboard & neural engine (`src/lib.rs`, `src/patterns.rs`, `src/pattern_weights.bin`), pure-Rust neural trainer (`src/bin/train_patterns.rs`), multi-threaded benchmark CLI (`src/bin/bench_match.rs`), and strict puzzle generator (`src/bin/gen_puzzles.rs`)
