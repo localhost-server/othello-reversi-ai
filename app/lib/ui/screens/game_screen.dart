@@ -64,6 +64,7 @@ class _GameScreenState extends State<GameScreen> {
   bool _showHeatmap = false;
   bool _showEvalBar = true;
   bool _omniAssistEnabled = true;
+  bool _assistDeepening = false;
   int? _assistMoveSq;
   int _evalBlackCp = 0;
   int? _bestHintSq;
@@ -109,6 +110,7 @@ class _GameScreenState extends State<GameScreen> {
     _showHeatmap = false;
     _bestHintSq = null;
     _assistMoveSq = null;
+    _assistDeepening = false;
     _moveScores = null;
     _blackTimeMs = widget.format == GameFormat.blitz1m
         ? 60000
@@ -231,6 +233,7 @@ class _GameScreenState extends State<GameScreen> {
     _moveScores = null;
     _bestHintSq = null;
     _assistMoveSq = null;
+    _assistDeepening = false;
     _statusNote = '';
     _updateEval();
     _startClock();
@@ -320,16 +323,21 @@ class _GameScreenState extends State<GameScreen> {
     final opp = t == PlayerColor.black ? w : b;
     if (widget.engine.legalMoves(me, opp) == BigInt.zero) return;
 
+    final deepMode = AppThemeStore.instance.deepAssistEnabled;
+
     if (mounted) {
       setState(() {
         _assistMoveSq = null;
+        _assistDeepening = deepMode;
       });
     }
 
-    final res = await compute(_runAssistIsolate, (
+    // Stage 1: Fast 6-Core Lazy SMP preview so the red target appears right away.
+    final fastRes = await compute(_runAssistIsolate, (
       black: b,
       white: w,
       turn: t,
+      maxTimeMs: deepMode ? 280 : 650,
     ));
 
     if (!mounted || _finished || gen != _matchGeneration || !_omniAssistEnabled) {
@@ -338,18 +346,44 @@ class _GameScreenState extends State<GameScreen> {
     if (b != _black || w != _white || t != _turn) return;
 
     setState(() {
-      if (res.bestMove >= 0) {
-        _assistMoveSq = res.bestMove;
+      if (fastRes.bestMove >= 0) {
+        _assistMoveSq = fastRes.bestMove;
+      }
+      if (!deepMode || fastRes.isExact) {
+        _assistDeepening = false;
+      }
+    });
+
+    // Stage 2: Full-strength 1800ms + guaranteed Depth-14+ 6-Core Lazy SMP refinement
+    // (skipped automatically when Stage 1 already proved an exact endgame win/draw/loss).
+    if (!deepMode || fastRes.isExact) return;
+
+    final deepRes = await compute(_runAssistIsolate, (
+      black: b,
+      white: w,
+      turn: t,
+      maxTimeMs: 1800,
+    ));
+
+    if (!mounted || _finished || gen != _matchGeneration || !_omniAssistEnabled) {
+      return;
+    }
+    if (b != _black || w != _white || t != _turn) return;
+
+    setState(() {
+      _assistDeepening = false;
+      if (deepRes.bestMove >= 0) {
+        _assistMoveSq = deepRes.bestMove;
       }
     });
   }
 
   static EngineSearchResult _runAssistIsolate(
-    ({BigInt black, BigInt white, PlayerColor turn}) args,
+    ({BigInt black, BigInt white, PlayerColor turn, int maxTimeMs}) args,
   ) {
     final e = createOthelloEngine();
-    // Always powered by Omni (level 10)
-    return e.search(args.black, args.white, args.turn, 10, maxTimeMs: 650);
+    // Always powered by Omni (level 10) across 6-Core Lock-Free Lazy SMP
+    return e.search(args.black, args.white, args.turn, 10, maxTimeMs: args.maxTimeMs);
   }
 
   static EngineSearchResult _runSearchIsolate(
@@ -690,6 +724,7 @@ class _GameScreenState extends State<GameScreen> {
                               _omniAssistEnabled = !_omniAssistEnabled;
                               if (!_omniAssistEnabled) {
                                 _assistMoveSq = null;
+                                _assistDeepening = false;
                               }
                             });
                             if (_omniAssistEnabled) {
@@ -697,7 +732,9 @@ class _GameScreenState extends State<GameScreen> {
                             }
                           },
                           icon: Icon(
-                            _omniAssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
+                            _assistDeepening
+                                ? Icons.psychology
+                                : (_omniAssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined),
                             size: 18,
                           ),
                           label: const Text('Assistant'),

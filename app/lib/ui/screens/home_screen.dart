@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/study_content.dart';
 import '../../engine/engine.dart';
-import '../../network/multiplayer_client.dart';
 import '../../theme/app_theme_store.dart';
 import 'game_screen.dart';
 import 'settings_screen.dart';
@@ -23,40 +22,18 @@ class _HomeScreenState extends State<HomeScreen> {
   PlayerColor _humanColor = PlayerColor.black;
   GameFormat _selectedFormat = GameFormat.standard5m;
 
-  final _serverCtrl = TextEditingController(text: 'http://127.0.0.1:8088');
-  final _nameCtrl = TextEditingController(text: 'Challenger');
-  late final MultiplayerClient _client = MultiplayerClient(baseUrl: _serverCtrl.text);
-
-  @override
-  void dispose() {
-    _serverCtrl.dispose();
-    _nameCtrl.dispose();
-    _client.disconnect();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final pages = [
       _buildPlayVsAiTab(),
       _buildPracticeTab(),
-      _buildOnlineTab(),
+      const SettingsStudioView(),
     ];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Othello Reversi'),
+        title: Text(_tabIndex == 2 ? 'Settings' : 'Othello Reversi'),
         centerTitle: false,
-        actions: [
-          IconButton(
-            tooltip: 'Themes & Effects',
-            icon: const Icon(Icons.palette_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
-          ),
-        ],
       ),
       body: pages[_tabIndex],
       bottomNavigationBar: NavigationBar(
@@ -65,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.smart_toy), label: 'vs Rust AI'),
           NavigationDestination(icon: Icon(Icons.school), label: 'Practice'),
-          NavigationDestination(icon: Icon(Icons.public), label: 'Modes & Arena'),
+          NavigationDestination(icon: Icon(Icons.settings), label: 'Settings'),
         ],
       ),
     );
@@ -237,6 +214,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildPracticeTab() {
+    final spec = AppThemeStore.instance.boardSpec;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -246,7 +224,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ...kInteractiveLessons.map(
           (l) => Card(
             child: ListTile(
-              leading: const Icon(Icons.menu_book, color: Colors.tealAccent),
+              leading: Icon(Icons.menu_book, color: spec.primaryAccent),
               title: Text(l.title),
               subtitle: Text(l.summary),
               trailing: const Icon(Icons.chevron_right),
@@ -267,8 +245,8 @@ class _HomeScreenState extends State<HomeScreen> {
           (tier) => Card(
             child: ListTile(
               leading: CircleAvatar(
-                backgroundColor: tier.empties > 8 ? Colors.amberAccent : Colors.tealAccent,
-                foregroundColor: Colors.black,
+                backgroundColor: tier.empties > 8 ? spec.secondaryAccent : spec.primaryAccent,
+                foregroundColor: const Color(0xFF041317),
                 child: Text('${tier.empties}', style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
               title: Text(tier.title),
@@ -293,7 +271,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ...kDailyPuzzles.map(
           (p) => Card(
             child: ListTile(
-              leading: const Icon(Icons.today, color: Colors.lightBlueAccent),
+              leading: Icon(Icons.today, color: spec.primaryAccent),
               title: Text(p.title),
               subtitle: const Text('Unlimited hints · Untimed challenge'),
               trailing: const Icon(Icons.play_arrow),
@@ -304,9 +282,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     engine: widget.engine,
                     puzzle: p,
                     timed: false,
-                    onSolved: (sec, mistakes) {
-                      _client.submitDailyScore(_nameCtrl.text, sec + mistakes * 10, mistakes);
-                    },
                   ),
                 ),
               ),
@@ -314,67 +289,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildOnlineTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Optional Custom Arena Server',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
-              const Text(
-                'Connect to the included Node.js arena server for custom rooms, tournaments, and daily speed leaderboards.',
-                style: TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _serverCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Arena Server URL',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Player Name',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: () async {
-                  _client.baseUrl = _serverCtrl.text.trim();
-                  try {
-                    final tournaments = await _client.fetchTournaments();
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Connected! ${tournaments.length} active tournament(s) found.'),
-                      ),
-                    );
-                  } catch (e) {
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Server offline ($e). Start node server/server.mjs')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.cloud_done_outlined),
-                label: const Text('Test Arena Connection & Tournaments'),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

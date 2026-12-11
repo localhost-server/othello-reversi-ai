@@ -276,11 +276,13 @@ class AppThemeStore extends ChangeNotifier {
   BoardThemeId _boardTheme = BoardThemeId.omniCyber;
   DiscThemeId _discTheme = DiscThemeId.omniStudio;
   bool _fxEnabled = true;
+  bool _deepAssistEnabled = true;
   bool _loaded = false;
 
   BoardThemeId get boardTheme => _boardTheme;
   DiscThemeId get discTheme => _discTheme;
   bool get fxEnabled => _fxEnabled;
+  bool get deepAssistEnabled => _deepAssistEnabled;
   BoardThemeSpec get boardSpec => boardSpecFor(_boardTheme);
 
   Future<void> ensureLoaded() async {
@@ -298,6 +300,8 @@ class AppThemeStore extends ChangeNotifier {
             _discTheme = DiscThemeId.fromId(entry.substring(5));
           } else if (entry.startsWith('fx:')) {
             _fxEnabled = entry.substring(3) != '0';
+          } else if (entry.startsWith('deep_assist:')) {
+            _deepAssistEnabled = entry.substring(12) != '0';
           }
         }
       }
@@ -319,6 +323,7 @@ class AppThemeStore extends ChangeNotifier {
             'board:${_boardTheme.id}',
             'disc:${_discTheme.id}',
             'fx:${_fxEnabled ? '1' : '0'}',
+            'deep_assist:${_deepAssistEnabled ? '1' : '0'}',
           ],
         },
       );
@@ -351,6 +356,13 @@ class AppThemeStore extends ChangeNotifier {
   Future<void> setFxEnabled(bool enabled) async {
     if (_fxEnabled == enabled) return;
     _fxEnabled = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setDeepAssistEnabled(bool enabled) async {
+    if (_deepAssistEnabled == enabled) return;
+    _deepAssistEnabled = enabled;
     notifyListeners();
     await _persist();
   }
@@ -427,6 +439,7 @@ class AppThemeStore extends ChangeNotifier {
     _boardTheme = BoardThemeId.omniCyber;
     _discTheme = DiscThemeId.omniStudio;
     _fxEnabled = true;
+    _deepAssistEnabled = true;
     _loaded = false;
     notifyListeners();
   }

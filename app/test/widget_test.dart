@@ -490,27 +490,40 @@ void main() {
     expect(boardOff.assistMoveSq, isNull);
   });
 
-  testWidgets('Themes & Effects settings switch board/disc themes live and trigger corner FX',
+  testWidgets('Settings tab replaces Modes & Arena, switches themes live, and shows About & Support',
       (tester) async {
     AppThemeStore.instance.resetForTesting();
     final engine = createOthelloEngine();
     await tester.pumpWidget(OthelloProApp(engine: engine));
 
-    await tester.tap(find.byTooltip('Themes & Effects'));
-    await tester.pumpAndSettle();
-    expect(find.text('Themes & Effects'), findsOneWidget);
-    expect(find.text('Cyberpunk Overdrive'), findsOneWidget);
-    expect(find.text('Cyber Holo-Glass'), findsOneWidget);
+    expect(find.text('Modes & Arena'), findsNothing);
+    expect(find.text('Settings'), findsOneWidget);
 
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Cyberpunk Overdrive'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Cyberpunk Overdrive'));
     await tester.pumpAndSettle();
     expect(AppThemeStore.instance.boardTheme, BoardThemeId.cyberpunkNeon);
     expect(AppThemeStore.instance.discTheme, DiscThemeId.cyberpunkGlass);
 
+    await tester.ensureVisible(find.text('Preview Corner FX'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Preview Corner FX'));
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('CORNER LOCKED!'), findsOneWidget);
     await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Support Development'));
+    expect(find.textContaining('ko-fi.com/kaliansh'), findsOneWidget);
+    await tester.ensureVisible(find.text('Built by @localhost-server'));
+    await tester.ensureVisible(find.text('TorGrid'));
+    expect(find.text('BroCode Linux (BroCU)'), findsOneWidget);
+    expect(find.text('Termon'), findsOneWidget);
+    expect(find.text('TorGrid'), findsOneWidget);
+
     AppThemeStore.instance.resetForTesting();
   });
 }

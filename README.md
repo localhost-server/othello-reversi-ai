@@ -72,3 +72,26 @@ flutter test
 flutter build apk --release --target-platform android-arm64 \
   --obfuscate --split-debug-info=build/symbols --tree-shake-icons
 ```
+
+## About the Developer & Other Projects
+
+Built by **[@localhost-server](https://github.com/localhost-server)**. Other open-source systems tools from the same developer:
+
+- **[BroCode Linux (BroCU)](https://github.com/localhost-server/brocode-linux)** — Self-contained Ubuntu 24.04.5 LTS ARM64 Linux developer environment, zero-root Vulkan GPU compute & hardware bridge on Android.
+- **[Termon](https://github.com/localhost-server/Termon)** — Fast, 100% offline, browser-style native desktop terminal with persistent Rust PTY daemon & Live Undo Grace.
+- **[TorGrid](https://github.com/localhost-server/TorGrid)** — Self-healing 1,100-IP rotating Tor SOCKS5/HTTP proxy pool & split-tunnel Android VPN.
+
+## Support Development
+
+Othello Reversi AI is **100% free, open-source, offline, and ad-free**. If it helps your game or study workflow, you can support ongoing development:
+
+- **Ko-fi:** [https://ko-fi.com/kaliansh](https://ko-fi.com/kaliansh)
+- **Bitcoin (`BTC`):**
+  ```text
+  12ED71no1Xxs7k6DXEpXTexakyisvhtGXf
+  ```
+- **Ethereum / ERC20 (`ETH` / `USDT` / `USDC`):**
+  ```text
+  0x9d7fa4d4b1daad6464d64851fa021f49f6e54836
+  ```
+- **Contact:** `dev.kali.ansh@gmail.com`
