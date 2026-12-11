@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/othello_types.dart';
+import '../../theme/app_theme_store.dart';
 
 class AccuracyChart extends StatelessWidget {
   const AccuracyChart({super.key, required this.history});
@@ -9,13 +10,14 @@ class AccuracyChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final spec = AppThemeStore.instance.boardSpec;
     if (history.isEmpty) {
       return Container(
         height: 90,
         decoration: BoxDecoration(
-          color: const Color(0xFF0A161B),
+          color: spec.cardBg,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFF3CEEFF).withValues(alpha: 0.14)),
+          border: Border.all(color: spec.primaryAccent.withValues(alpha: 0.16)),
         ),
         child: const Center(
           child: Text(
@@ -28,7 +30,7 @@ class AccuracyChart extends StatelessWidget {
     return SizedBox(
       height: 110,
       child: CustomPaint(
-        painter: _EvalGraphPainter(history),
+        painter: _EvalGraphPainter(history, spec),
         child: Container(),
       ),
     );
@@ -36,31 +38,32 @@ class AccuracyChart extends StatelessWidget {
 }
 
 class _EvalGraphPainter extends CustomPainter {
-  _EvalGraphPainter(this.history);
+  _EvalGraphPainter(this.history, this.spec);
   final List<MoveHistoryEntry> history;
+  final BoardThemeSpec spec;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12));
-    canvas.drawRRect(rrect, Paint()..color = const Color(0xFF0A161B));
+    canvas.drawRRect(rrect, Paint()..color = spec.cardBg);
     canvas.drawRRect(
       rrect,
       Paint()
-        ..color = const Color(0xFF3CEEFF).withValues(alpha: 0.18)
+        ..color = spec.primaryAccent.withValues(alpha: 0.2)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
 
     final midY = size.height / 2;
     final zeroPaint = Paint()
-      ..color = const Color(0xFF3CEEFF).withValues(alpha: 0.2)
+      ..color = spec.primaryAccent.withValues(alpha: 0.2)
       ..strokeWidth = 1;
     canvas.drawLine(Offset(0, midY), Offset(size.width, midY), zeroPaint);
 
     final path = Path();
     final stepX = history.length > 1 ? size.width / (history.length - 1) : size.width;
     final linePaint = Paint()
-      ..color = const Color(0xFF3CEEFF)
+      ..color = spec.primaryAccent
       ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke;
 
@@ -77,7 +80,7 @@ class _EvalGraphPainter extends CustomPainter {
         canvas.drawCircle(
           Offset(x, y),
           3.8,
-          Paint()..color = const Color(0xFFFF5A36),
+          Paint()..color = spec.tertiaryAccent,
         );
       }
     }
@@ -86,5 +89,5 @@ class _EvalGraphPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _EvalGraphPainter oldDelegate) =>
-      oldDelegate.history.length != history.length;
+      oldDelegate.history.length != history.length || oldDelegate.spec.id != spec.id;
 }

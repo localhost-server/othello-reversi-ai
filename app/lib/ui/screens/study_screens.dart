@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/study_content.dart';
 import '../../engine/engine.dart';
+import '../../theme/app_theme_store.dart';
 import '../widgets/othello_board.dart';
 
 Widget _practicePlayerCard({
@@ -13,22 +14,23 @@ Widget _practicePlayerCard({
   String? trailingText,
   Color? trailingColor,
 }) {
-  final accent = isBlack ? const Color(0xFFFF6D47) : const Color(0xFF3CEEFF);
+  final spec = AppThemeStore.instance.boardSpec;
+  final accent = isBlack ? spec.tertiaryAccent : spec.primaryAccent;
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     decoration: BoxDecoration(
       gradient: isTurn
           ? LinearGradient(
               colors: [
-                const Color(0xFF102831),
-                isBlack ? const Color(0xFF1E1417) : const Color(0xFF0D2129),
+                spec.cardActiveBg,
+                spec.cardBg,
               ],
             )
           : null,
-      color: isTurn ? null : const Color(0xFF0D191E),
+      color: isTurn ? null : spec.cardBg,
       borderRadius: BorderRadius.circular(12),
       border: Border.all(
-        color: isTurn ? accent.withValues(alpha: 0.85) : const Color(0xFF3CEEFF).withValues(alpha: 0.14),
+        color: isTurn ? accent.withValues(alpha: 0.85) : spec.primaryAccent.withValues(alpha: 0.16),
         width: isTurn ? 1.4 : 1,
       ),
     ),

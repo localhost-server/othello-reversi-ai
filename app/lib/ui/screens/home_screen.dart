@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/study_content.dart';
 import '../../engine/engine.dart';
 import '../../network/multiplayer_client.dart';
+import '../../theme/app_theme_store.dart';
 import 'game_screen.dart';
+import 'settings_screen.dart';
 import 'study_screens.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -45,6 +47,16 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('Othello Reversi'),
         centerTitle: false,
+        actions: [
+          IconButton(
+            tooltip: 'Themes & Effects',
+            icon: const Icon(Icons.palette_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+          ),
+        ],
       ),
       body: pages[_tabIndex],
       bottomNavigationBar: NavigationBar(
@@ -78,6 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildPlayVsAiTab() {
     final selectedProfile = kCpuProfiles.firstWhere((p) => p.level == _selectedCpuLevel);
+    final spec = AppThemeStore.instance.boardSpec;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -90,16 +103,16 @@ class _HomeScreenState extends State<HomeScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
+                  gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFF0E2B33), Color(0xFF0A181E), Color(0xFF1A1418)],
+                    colors: spec.heroGradient,
                   ),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF3CEEFF).withValues(alpha: 0.45)),
+                  border: Border.all(color: spec.primaryAccent.withValues(alpha: 0.45)),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF3CEEFF).withValues(alpha: 0.12),
+                      color: spec.primaryAccent.withValues(alpha: 0.14),
                       blurRadius: 16,
                       offset: const Offset(0, 4),
                     ),
@@ -115,7 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 6),
                     Text(
                       '${selectedProfile.name} (Lv.${selectedProfile.level}): ${selectedProfile.subtitle}',
-                      style: const TextStyle(color: Color(0xFF3CEEFF)),
+                      style: TextStyle(color: spec.primaryAccent),
                     ),
                     const SizedBox(height: 14),
                     Row(
@@ -176,23 +189,23 @@ class _HomeScreenState extends State<HomeScreen> {
               ...kCpuProfiles.reversed.map((p) {
                 final selected = p.level == _selectedCpuLevel;
                 return Card(
-                  color: selected ? const Color(0xFF102A33) : const Color(0xFF0D1A20),
+                  color: selected ? spec.cardActiveBg : spec.cardBg,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                     side: BorderSide(
                       color: selected
-                          ? const Color(0xFF3CEEFF).withValues(alpha: 0.65)
+                          ? spec.primaryAccent.withValues(alpha: 0.72)
                           : (p.level == 7
-                              ? const Color(0xFFFF5A36).withValues(alpha: 0.4)
-                              : const Color(0xFF3CEEFF).withValues(alpha: 0.14)),
+                              ? spec.tertiaryAccent.withValues(alpha: 0.45)
+                              : spec.primaryAccent.withValues(alpha: 0.15)),
                       width: selected ? 1.4 : 1.0,
                     ),
                   ),
                   child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor: p.level == 7
-                          ? const Color(0xFFFF5A36)
-                          : (p.level == 6 ? const Color(0xFFF5B863) : const Color(0xFF1CA6B8)),
+                          ? spec.tertiaryAccent
+                          : (p.level == 6 ? spec.secondaryAccent : spec.primaryAccent),
                       foregroundColor: p.level == 7 ? Colors.white : const Color(0xFF041317),
                       child: Text('${p.level}', style: const TextStyle(fontWeight: FontWeight.bold)),
                     ),
@@ -205,11 +218,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (selected)
-                          const Padding(
-                            padding: EdgeInsets.only(right: 6),
-                            child: Icon(Icons.check_circle, color: Color(0xFF3CEEFF), size: 18),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Icon(Icons.check_circle, color: spec.primaryAccent, size: 18),
                           ),
-                        const Icon(Icons.play_arrow_rounded, color: Color(0xFF8CEEFF)),
+                        Icon(Icons.play_arrow_rounded, color: spec.primaryAccent),
                       ],
                     ),
                     onTap: () => _startCpuMatch(p.level),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:othello_pro/data/study_content.dart';
 import 'package:othello_pro/engine/engine.dart';
 import 'package:othello_pro/main.dart';
+import 'package:othello_pro/theme/app_theme_store.dart';
 import 'package:othello_pro/ui/screens/game_screen.dart';
 import 'package:othello_pro/ui/screens/study_screens.dart';
 import 'package:othello_pro/ui/widgets/othello_board.dart';
@@ -487,5 +488,29 @@ void main() {
     await tester.pump();
     final boardOff = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));
     expect(boardOff.assistMoveSq, isNull);
+  });
+
+  testWidgets('Themes & Effects settings switch board/disc themes live and trigger corner FX',
+      (tester) async {
+    AppThemeStore.instance.resetForTesting();
+    final engine = createOthelloEngine();
+    await tester.pumpWidget(OthelloProApp(engine: engine));
+
+    await tester.tap(find.byTooltip('Themes & Effects'));
+    await tester.pumpAndSettle();
+    expect(find.text('Themes & Effects'), findsOneWidget);
+    expect(find.text('Cyberpunk Overdrive'), findsOneWidget);
+    expect(find.text('Cyber Holo-Glass'), findsOneWidget);
+
+    await tester.tap(find.text('Cyberpunk Overdrive'));
+    await tester.pumpAndSettle();
+    expect(AppThemeStore.instance.boardTheme, BoardThemeId.cyberpunkNeon);
+    expect(AppThemeStore.instance.discTheme, DiscThemeId.cyberpunkGlass);
+
+    await tester.tap(find.text('Preview Corner FX'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('CORNER LOCKED!'), findsOneWidget);
+    await tester.pumpAndSettle();
+    AppThemeStore.instance.resetForTesting();
   });
 }
