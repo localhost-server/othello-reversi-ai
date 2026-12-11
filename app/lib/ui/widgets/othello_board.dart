@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../engine/othello_types.dart';
 
-/// Signature Futuristic Omni AI disc matching the obsidian crimson-core
-/// black disc and brushed titanium cyan-halo white disc from the app icon.
+/// High-resolution photorealistic Futuristic Omni AI disc sprites modeled
+/// directly after the app icon:
+/// - Black: sculpted glossy obsidian + chrome bevel + glowing crimson-amber core.
+/// - White: radial brushed titanium + recessed glowing electric-cyan circuit ring.
 class OmniDiscWidget extends StatelessWidget {
   const OmniDiscWidget({
     super.key,
@@ -12,133 +14,67 @@ class OmniDiscWidget extends StatelessWidget {
     this.isLast = false,
   });
 
+  static const String _blackAsset = 'assets/images/disc_black.png';
+  static const String _whiteAsset = 'assets/images/disc_white.png';
+
   final bool isBlack;
   final double? size;
   final bool isLast;
 
   @override
   Widget build(BuildContext context) {
-    final disc = LayoutBuilder(
-      builder: (context, constraints) {
-        final d = size ??
-            (constraints.maxWidth.isFinite && constraints.maxHeight.isFinite
-                ? (constraints.maxWidth < constraints.maxHeight
-                    ? constraints.maxWidth
-                    : constraints.maxHeight)
-                : 32.0);
-        final ringSize = (d * 0.44).clamp(7.0, 24.0);
-        final outerHaloInset = (d * 0.08).clamp(1.5, 4.0);
-        final ringStroke = (d * 0.065).clamp(1.2, 2.4);
-
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: isBlack
-                ? const RadialGradient(
-                    center: Alignment(-0.32, -0.36),
-                    radius: 0.92,
-                    colors: [
-                      Color(0xFF323A44),
-                      Color(0xFF14181E),
-                      Color(0xFF07090C),
-                    ],
-                    stops: [0.0, 0.55, 1.0],
-                  )
-                : const RadialGradient(
-                    center: Alignment(-0.3, -0.35),
-                    radius: 0.95,
-                    colors: [
-                      Color(0xFFFAFDFF),
-                      Color(0xFFD2DFE8),
-                      Color(0xFF93A8B8),
-                    ],
-                    stops: [0.0, 0.62, 1.0],
-                  ),
-            border: Border.all(
-              color: isBlack
-                  ? const Color(0xFF566373).withValues(alpha: 0.7)
-                  : const Color(0xFF3CEEFF).withValues(alpha: 0.85),
-              width: isBlack ? 1.1 : 1.35,
+    final content = DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.68),
+            blurRadius: 5,
+            offset: const Offset(0, 2.5),
+          ),
+          BoxShadow(
+            color: (isBlack ? const Color(0xFFFF6A45) : const Color(0xFF3CEEFF))
+                .withValues(alpha: isBlack ? 0.22 : 0.26),
+            blurRadius: 6,
+          ),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            isBlack ? _blackAsset : _whiteAsset,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+            gaplessPlayback: true,
+          ),
+          if (isLast)
+            Center(
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFFFFD873),
+                  border: Border.all(color: Colors.black54, width: 0.8),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFFFD166).withValues(alpha: 0.85),
+                      blurRadius: 5,
+                    ),
+                  ],
+                ),
+              ),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.65),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-              BoxShadow(
-                color: isBlack
-                    ? const Color(0xFFFF5A36).withValues(alpha: 0.22)
-                    : const Color(0xFF3CEEFF).withValues(alpha: 0.34),
-                blurRadius: 5,
-                spreadRadius: 0.2,
-              ),
-            ],
-          ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              if (isBlack)
-                Container(
-                  width: ringSize,
-                  height: ringSize,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: const Color(0xFFFF6D47),
-                      width: ringStroke,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFFFF5A36).withValues(alpha: 0.55),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                )
-              else
-                Positioned.fill(
-                  child: Padding(
-                    padding: EdgeInsets.all(outerHaloInset),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFF36E6FA).withValues(alpha: 0.72),
-                          width: (ringStroke * 0.78).clamp(1.0, 1.8),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              if (isLast)
-                Container(
-                  width: (d * 0.2).clamp(5.0, 8.0),
-                  height: (d * 0.2).clamp(5.0, 8.0),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color(0xFFF7C568),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFFF7C568).withValues(alpha: 0.8),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
+        ],
+      ),
     );
 
     if (size != null) {
-      return SizedBox(width: size, height: size, child: disc);
+      return SizedBox(width: size, height: size, child: content);
     }
-    return disc;
+    return content;
   }
 }
 
@@ -189,23 +125,23 @@ class OthelloBoardWidget extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFF0A1B20),
-                  Color(0xFF071115),
-                  Color(0xFF0C1A20),
+                  Color(0xFF0E252C),
+                  Color(0xFF09171C),
+                  Color(0xFF10282F),
                 ],
               ),
               borderRadius: BorderRadius.circular(10),
               boxShadow: [
                 const BoxShadow(color: Colors.black87, blurRadius: 14, offset: Offset(0, 6)),
                 BoxShadow(
-                  color: const Color(0xFF3CEEFF).withValues(alpha: 0.14),
+                  color: const Color(0xFF3CEEFF).withValues(alpha: 0.16),
                   blurRadius: 18,
                   spreadRadius: 0.5,
                 ),
               ],
               border: Border.all(
-                color: const Color(0xFF287485).withValues(alpha: 0.72),
-                width: 1.2,
+                color: const Color(0xFF3691A4).withValues(alpha: 0.78),
+                width: 1.25,
               ),
             ),
             child: Column(
@@ -227,8 +163,8 @@ class OthelloBoardWidget extends StatelessWidget {
                                     center: Alignment.center,
                                     radius: 0.95,
                                     colors: [
-                                      Color(0xFF14242B),
-                                      Color(0xFF0B1419),
+                                      Color(0xFF21424A),
+                                      Color(0xFF12272D),
                                     ],
                                   ),
                                 ),
@@ -249,13 +185,14 @@ class OthelloBoardWidget extends StatelessWidget {
                                       assistMoveSq == sq && !isBlack && !isWhite && isLegal;
                                   final score = moveScores?[sq];
 
+                                  // Rich cyber-emerald slate cells so jet-black & silver discs both pop!
                                   Color cellColor = ((sq ~/ 8 + sq % 8) % 2 == 0)
-                                      ? const Color(0xFF142128).withValues(alpha: 0.88)
-                                      : const Color(0xFF0F191F).withValues(alpha: 0.92);
+                                      ? const Color(0xFF1E3C44).withValues(alpha: 0.90)
+                                      : const Color(0xFF162F36).withValues(alpha: 0.92);
                                   if (isLast) {
-                                    cellColor = const Color(0xFF212924).withValues(alpha: 0.94);
+                                    cellColor = const Color(0xFF284643).withValues(alpha: 0.95);
                                   } else if (isAssist) {
-                                    cellColor = const Color(0xFF2D161A).withValues(alpha: 0.94);
+                                    cellColor = const Color(0xFF3A1D22).withValues(alpha: 0.94);
                                   }
 
                                   return GestureDetector(
@@ -276,13 +213,13 @@ class OthelloBoardWidget extends StatelessWidget {
                                                 : (isLast
                                                     ? Border.all(
                                                         color: const Color(0xFFF5B863)
-                                                            .withValues(alpha: 0.55),
-                                                        width: 1.0,
+                                                            .withValues(alpha: 0.7),
+                                                        width: 1.15,
                                                       )
                                                     : Border.all(
-                                                        color: const Color(0xFF264956)
-                                                            .withValues(alpha: 0.55),
-                                                        width: 0.65,
+                                                        color: const Color(0xFF2D5B69)
+                                                            .withValues(alpha: 0.72),
+                                                        width: 0.7,
                                                       ))),
                                       ),
                                       child: Stack(
@@ -290,7 +227,7 @@ class OthelloBoardWidget extends StatelessWidget {
                                         children: [
                                           if (isBlack || isWhite)
                                             Padding(
-                                              padding: const EdgeInsets.all(2.4),
+                                              padding: const EdgeInsets.all(1.8),
                                               child: OmniDiscWidget(
                                                 isBlack: isBlack,
                                                 isLast: isLast,
@@ -374,11 +311,11 @@ class OthelloBoardWidget extends StatelessWidget {
         height: 24,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: const Color(0xFFFF5A36).withValues(alpha: 0.22),
-          border: Border.all(color: const Color(0xFFFF5A36), width: 2.1),
+          color: const Color(0xFFFF5A36).withValues(alpha: 0.25),
+          border: Border.all(color: const Color(0xFFFF5A36), width: 2.2),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFFF5A36).withValues(alpha: 0.55),
+              color: const Color(0xFFFF5A36).withValues(alpha: 0.6),
               blurRadius: 7,
             ),
           ],
@@ -431,10 +368,10 @@ class OthelloBoardWidget extends StatelessWidget {
       height: 12,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: const Color(0xFF3CEEFF).withValues(alpha: 0.18),
+        color: const Color(0xFF3CEEFF).withValues(alpha: 0.22),
         border: Border.all(
-          color: const Color(0xFF9EEFFF).withValues(alpha: 0.7),
-          width: 1.2,
+          color: const Color(0xFFB2F5FF).withValues(alpha: 0.8),
+          width: 1.3,
         ),
       ),
       alignment: Alignment.center,
@@ -443,7 +380,7 @@ class OthelloBoardWidget extends StatelessWidget {
         height: 4.5,
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
-          color: Color(0xFFE6FAFF),
+          color: Color(0xFFFFFFFF),
         ),
       ),
     );
@@ -461,7 +398,7 @@ class OthelloBoardWidget extends StatelessWidget {
                   child: Text(
                     c,
                     style: TextStyle(
-                      color: const Color(0xFF7CE8F8).withValues(alpha: 0.72),
+                      color: const Color(0xFF8EF0FF).withValues(alpha: 0.8),
                       fontSize: 9,
                       height: 1.0,
                       fontWeight: FontWeight.w700,
@@ -486,7 +423,7 @@ class OthelloBoardWidget extends StatelessWidget {
               child: Text(
                 '${r + 1}',
                 style: TextStyle(
-                  color: const Color(0xFF7CE8F8).withValues(alpha: 0.72),
+                  color: const Color(0xFF8EF0FF).withValues(alpha: 0.8),
                   fontSize: 9,
                   height: 1.0,
                   fontWeight: FontWeight.w700,
@@ -507,17 +444,17 @@ class _NeuralBoardCircuitPainter extends CustomPainter {
     final mid = cell * 4.0;
 
     final cyanTrace = Paint()
-      ..color = const Color(0xFF3CEEFF).withValues(alpha: 0.24)
-      ..strokeWidth = 1.0
+      ..color = const Color(0xFF3CEEFF).withValues(alpha: 0.30)
+      ..strokeWidth = 1.1
       ..style = PaintingStyle.stroke;
 
     final goldTrace = Paint()
-      ..color = const Color(0xFFF5B863).withValues(alpha: 0.22)
-      ..strokeWidth = 0.9
+      ..color = const Color(0xFFF5B863).withValues(alpha: 0.28)
+      ..strokeWidth = 0.95
       ..style = PaintingStyle.stroke;
 
-    final nodeCyan = Paint()..color = const Color(0xFF3CEEFF).withValues(alpha: 0.55);
-    final nodeGold = Paint()..color = const Color(0xFFF5B863).withValues(alpha: 0.55);
+    final nodeCyan = Paint()..color = const Color(0xFF5CF2FF).withValues(alpha: 0.72);
+    final nodeGold = Paint()..color = const Color(0xFFF5B863).withValues(alpha: 0.72);
 
     // Glowing central neural axis seams (echoing the 2x2 icon cross)
     canvas.drawLine(Offset(mid, 0), Offset(mid, size.height), cyanTrace);
@@ -544,11 +481,11 @@ class _NeuralBoardCircuitPainter extends CustomPainter {
         ..lineTo(p.dx + dx * cell * 0.45, p.dy + dy * cell * 0.45)
         ..lineTo(p.dx + dx * cell * 1.15, p.dy + dy * cell * 0.45);
       canvas.drawPath(path, i.isEven ? goldTrace : cyanTrace);
-      canvas.drawCircle(p, 2.3, i.isEven ? nodeGold : nodeCyan);
+      canvas.drawCircle(p, 2.5, i.isEven ? nodeGold : nodeCyan);
     }
 
     // Center AI nexus dot
-    canvas.drawCircle(Offset(mid, mid), 2.8, nodeCyan);
+    canvas.drawCircle(Offset(mid, mid), 3.0, nodeCyan);
   }
 
   @override
