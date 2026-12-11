@@ -524,4 +524,54 @@ void main() {
 
     AppThemeStore.instance.resetForTesting();
   });
+
+  testWidgets('Corner capture freezes both clocks and holds opponent turn until animation finishes',
+      (tester) async {
+    AppThemeStore.instance.resetForTesting();
+    final engine = createOthelloEngine();
+    // Position where Black can capture corner A1 (sq 0) by flipping White at B1 (sq 1) against Black at C1 (sq 2),
+    // and White has a legal reply at D1 (sq 3) so the game stays live.
+    final initBlack = bitAt(2) | bitAt(10) | bitAt(28);
+    final initWhite = bitAt(1) | bitAt(11) | bitAt(27);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.passAndPlay,
+          format: GameFormat.standard5m,
+          timeControl: const TimeControl(baseMs: 3000, incrementMs: 0),
+          initialBlack: initBlack,
+          initialWhite: initWhite,
+          initialTurn: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('0:03'), findsNWidgets(2));
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(0)); // Corner A1
+    await tester.pump();
+    await tester.tap(cells.at(0));
+    await tester.pump();
+
+    // Corner animation is active, clocks are frozen at 0:03, and White cannot move yet!
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('CORNER LOCKED!'), findsOneWidget);
+    expect(find.text('0:03'), findsNWidgets(2));
+    final bwDuringFx = tester.widget<OthelloBoardWidget>(board);
+    expect(bwDuringFx.interactive, isFalse);
+
+    // Wait past the 1150ms + 40ms animation hold -> turn unlocks cleanly & White's clock resumes.
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text('CORNER LOCKED!'), findsNothing);
+    final bwAfterFx = tester.widget<OthelloBoardWidget>(board);
+    expect(bwAfterFx.interactive, isTrue);
+
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.text('0:02'), findsOneWidget); // White's clock now ticks down cleanly
+    expect(find.text('0:03'), findsOneWidget); // Black's clock untouched
+  });
 }

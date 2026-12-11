@@ -86,3 +86,7 @@ Othello Reversi AI is **100% free, open-source, offline, and ad-free**. If it he
   ```text
   0x9d7fa4d4b1daad6464d64851fa021f49f6e54836
   ```
+
+## License
+
+Othello Reversi AI is free and open-source software licensed under the **[GNU General Public License v3.0 (GPLv3)](LICENSE)**. You are free to use, study, modify, and share it under the terms of GPLv3; any distributed modifications or derivative works must remain open-source under GPLv3.

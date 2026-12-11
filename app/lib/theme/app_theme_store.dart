@@ -276,12 +276,14 @@ class AppThemeStore extends ChangeNotifier {
   BoardThemeId _boardTheme = BoardThemeId.omniCyber;
   DiscThemeId _discTheme = DiscThemeId.omniStudio;
   bool _fxEnabled = true;
+  bool _soundEnabled = true;
   bool _deepAssistEnabled = true;
   bool _loaded = false;
 
   BoardThemeId get boardTheme => _boardTheme;
   DiscThemeId get discTheme => _discTheme;
   bool get fxEnabled => _fxEnabled;
+  bool get soundEnabled => _soundEnabled;
   bool get deepAssistEnabled => _deepAssistEnabled;
   BoardThemeSpec get boardSpec => boardSpecFor(_boardTheme);
 
@@ -300,6 +302,8 @@ class AppThemeStore extends ChangeNotifier {
             _discTheme = DiscThemeId.fromId(entry.substring(5));
           } else if (entry.startsWith('fx:')) {
             _fxEnabled = entry.substring(3) != '0';
+          } else if (entry.startsWith('sfx:')) {
+            _soundEnabled = entry.substring(4) != '0';
           } else if (entry.startsWith('deep_assist:')) {
             _deepAssistEnabled = entry.substring(12) != '0';
           }
@@ -323,6 +327,7 @@ class AppThemeStore extends ChangeNotifier {
             'board:${_boardTheme.id}',
             'disc:${_discTheme.id}',
             'fx:${_fxEnabled ? '1' : '0'}',
+            'sfx:${_soundEnabled ? '1' : '0'}',
             'deep_assist:${_deepAssistEnabled ? '1' : '0'}',
           ],
         },
@@ -356,6 +361,13 @@ class AppThemeStore extends ChangeNotifier {
   Future<void> setFxEnabled(bool enabled) async {
     if (_fxEnabled == enabled) return;
     _fxEnabled = enabled;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setSoundEnabled(bool enabled) async {
+    if (_soundEnabled == enabled) return;
+    _soundEnabled = enabled;
     notifyListeners();
     await _persist();
   }
@@ -439,6 +451,7 @@ class AppThemeStore extends ChangeNotifier {
     _boardTheme = BoardThemeId.omniCyber;
     _discTheme = DiscThemeId.omniStudio;
     _fxEnabled = true;
+    _soundEnabled = true;
     _deepAssistEnabled = true;
     _loaded = false;
     notifyListeners();

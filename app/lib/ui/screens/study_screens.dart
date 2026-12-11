@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/study_content.dart';
 import '../../engine/engine.dart';
 import '../../theme/app_theme_store.dart';
+import '../../theme/sound_effects.dart';
 import '../widgets/othello_board.dart';
 
 Widget _practicePlayerCard({
@@ -452,6 +453,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
   bool _finished = false;
   bool _won = false;
   bool _holdingPass = false;
+  bool _holdingFx = false;
   bool _aiThinking = false;
   bool _showHint = false;
   Map<int, int>? _scores;
@@ -462,6 +464,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
   Timer? _autoAdvanceTimer;
   Timer? _passTimer;
   Timer? _aiDelayTimer;
+  Timer? _fxHoldTimer;
   final List<({BigInt black, BigInt white, PlayerColor turn, int? lastMove, int mistakes})>
       _snapshots = [];
 
@@ -492,6 +495,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
     _autoAdvanceTimer?.cancel();
     _passTimer?.cancel();
     _aiDelayTimer?.cancel();
+    _fxHoldTimer?.cancel();
     super.dispose();
   }
 
@@ -500,7 +504,9 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
     _autoAdvanceTimer?.cancel();
     _passTimer?.cancel();
     _aiDelayTimer?.cancel();
+    _fxHoldTimer?.cancel();
     _holdingPass = false;
+    _holdingFx = false;
     _aiThinking = false;
     _passBanner = null;
     _snapshots.clear();
@@ -523,7 +529,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
 
     if (widget.timed) {
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (_finished || !mounted) return;
+        if (_finished || _holdingPass || _holdingFx || !mounted) return;
         setState(() {
           _elapsedSec++;
           if (_elapsedSec >= _currentPuzzle.timeLimitSec) {
@@ -546,10 +552,11 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
   }
 
   void _undoMove() {
-    if (_snapshots.isEmpty || _aiThinking || _holdingPass) return;
+    if (_snapshots.isEmpty || _aiThinking || _holdingPass || _holdingFx) return;
     _autoAdvanceTimer?.cancel();
     _passTimer?.cancel();
     _aiDelayTimer?.cancel();
+    _fxHoldTimer?.cancel();
     final snap = _snapshots.removeLast();
     setState(() {
       _black = snap.black;
@@ -560,6 +567,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
       _finished = false;
       _won = false;
       _holdingPass = false;
+      _holdingFx = false;
       _aiThinking = false;
       _passBanner = null;
       _lastMistakeSquare = null;
@@ -571,7 +579,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
   }
 
   void _tap(int sq) {
-    if (_finished || _holdingPass || _aiThinking || _turn != _solverColor) return;
+    if (_finished || _holdingPass || _holdingFx || _aiThinking || _turn != _solverColor) return;
     final me = _turn == PlayerColor.black ? _black : _white;
     final opp = _turn == PlayerColor.black ? _white : _black;
 
@@ -598,6 +606,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
         _mistakes++;
         _lastMistakeSquare = squareName(sq);
         _message = 'Mistake: ${squareName(sq)} misses the win (+1 mistake).';
+        SoundEffects.play('mistake', volume: 0.75);
       } else {
         _message = 'Good move (${squareName(sq)})! Keep going as ${_solverColor.label}.';
       }
@@ -626,6 +635,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
       _holdingPass = true;
       _passBanner = '${next.label} has no legal moves';
       _message = 'Pass! ${next.label} has no legal moves.';
+      SoundEffects.play('pass', volume: 0.78);
       _passTimer?.cancel();
       _passTimer = Timer(widget.passHoldDuration, () {
         if (!mounted || _finished) return;
@@ -704,7 +714,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _currentPuzzle;
-    final legal = (!_finished && !_holdingPass && !_aiThinking && _turn == _solverColor)
+    final legal = (!_finished && !_holdingPass && !_holdingFx && !_aiThinking && _turn == _solverColor)
         ? widget.engine.legalMoves(
             _turn == PlayerColor.black ? _black : _white,
             _turn == PlayerColor.black ? _white : _black,
@@ -769,8 +779,10 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
                   lastMove: _lastMove,
                   moveScores: _scores,
                   showHeatmap: _showHint,
-                  interactive: !_finished && !_holdingPass && !_aiThinking && _turn == _solverColor,
+                  interactive:
+                      !_finished && !_holdingPass && !_holdingFx && !_aiThinking && _turn == _solverColor,
                   passBanner: _passBanner,
+                  gameFinished: _finished,
                   onSquareTap: _tap,
                 ),
                 const SizedBox(height: 8),

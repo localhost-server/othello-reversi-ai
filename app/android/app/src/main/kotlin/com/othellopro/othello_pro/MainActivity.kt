@@ -2,6 +2,8 @@ package com.othellopro.othello_pro
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.net.Uri
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -13,8 +15,40 @@ class MainActivity : FlutterActivity() {
         private const val PREFS_NAME = "othello_pro_prefs"
     }
 
+    private var soundPool: SoundPool? = null
+    private val soundIds = mutableMapOf<String, Int>()
+
+    private fun initSoundPool() {
+        if (soundPool != null) return
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val pool = SoundPool.Builder()
+            .setMaxStreams(6)
+            .setAudioAttributes(attrs)
+            .build()
+        soundIds["place"] = pool.load(this, R.raw.sfx_place, 1)
+        soundIds["flip"] = pool.load(this, R.raw.sfx_flip, 1)
+        soundIds["corner"] = pool.load(this, R.raw.sfx_corner, 1)
+        soundIds["edge"] = pool.load(this, R.raw.sfx_edge, 1)
+        soundIds["surge"] = pool.load(this, R.raw.sfx_surge, 1)
+        soundIds["pass"] = pool.load(this, R.raw.sfx_pass, 1)
+        soundIds["victory"] = pool.load(this, R.raw.sfx_victory, 1)
+        soundIds["mistake"] = pool.load(this, R.raw.sfx_mistake, 1)
+        soundPool = pool
+    }
+
+    override fun onDestroy() {
+        soundPool?.release()
+        soundPool = null
+        soundIds.clear()
+        super.onDestroy()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        initSoundPool()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -37,6 +71,16 @@ class MainActivity : FlutterActivity() {
                             prefs.edit().putStringSet(key, values.toSet()).apply()
                             result.success(true)
                         }
+                    }
+                    "playSound" -> {
+                        val name = call.argument<String>("name")
+                        val volume = (call.argument<Double>("volume") ?: 0.85).toFloat().coerceIn(0f, 1f)
+                        val rate = (call.argument<Double>("rate") ?: 1.0).toFloat().coerceIn(0.5f, 2.0f)
+                        val sid = if (name != null) soundIds[name] else null
+                        if (sid != null) {
+                            soundPool?.play(sid, volume, volume, 1, 0, rate)
+                        }
+                        result.success(sid != null)
                     }
                     "openUrl" -> {
                         val url = call.argument<String>("url")

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../engine/engine.dart';
 import '../../theme/app_theme_store.dart';
+import '../../theme/sound_effects.dart';
 import '../widgets/accuracy_chart.dart';
 import '../widgets/othello_board.dart';
 import 'settings_screen.dart';
@@ -60,6 +61,7 @@ class _GameScreenState extends State<GameScreen> {
   PlayerColor? _resignWinner;
   bool _cpuThinking = false;
   bool _holdingPass = false;
+  bool _holdingFx = false;
   String? _passBanner;
   bool _showHeatmap = false;
   bool _showEvalBar = true;
@@ -80,6 +82,7 @@ class _GameScreenState extends State<GameScreen> {
   int? _reviewIndex;
   Timer? _clockTimer;
   Timer? _passTimer;
+  Timer? _fxHoldTimer;
 
   @override
   void initState() {
@@ -91,15 +94,18 @@ class _GameScreenState extends State<GameScreen> {
   void dispose() {
     _clockTimer?.cancel();
     _passTimer?.cancel();
+    _fxHoldTimer?.cancel();
     super.dispose();
   }
 
   void _resetGame() {
     _clockTimer?.cancel();
     _passTimer?.cancel();
+    _fxHoldTimer?.cancel();
     _matchGeneration++;
     _cpuThinking = false;
     _holdingPass = false;
+    _holdingFx = false;
     _passBanner = null;
     _history.clear();
     _snapshots.clear();
@@ -158,7 +164,7 @@ class _GameScreenState extends State<GameScreen> {
   void _startClock() {
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (_finished || _holdingPass || !mounted) return;
+      if (_finished || _holdingPass || _holdingFx || !mounted) return;
       setState(() {
         if (_turn == PlayerColor.black) {
           _blackTimeMs = (_blackTimeMs - 250).clamp(0, 3600000);
@@ -193,10 +199,14 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   bool get _canModifyHistory =>
-      widget.mode != MatchMode.online && !_cpuThinking && !_holdingPass && _snapshots.length > 1;
+      widget.mode != MatchMode.online &&
+      !_cpuThinking &&
+      !_holdingPass &&
+      !_holdingFx &&
+      _snapshots.length > 1;
 
   bool get _isHumanTurn {
-    if (_cpuThinking || _holdingPass || widget.mode == MatchMode.online) return false;
+    if (_cpuThinking || _holdingPass || _holdingFx || widget.mode == MatchMode.online) return false;
     if (_reviewIndex != null) {
       final snap = _snapshots[_reviewIndex!];
       if (widget.mode == MatchMode.passAndPlay) return true;
@@ -224,7 +234,9 @@ class _GameScreenState extends State<GameScreen> {
     _matchGeneration++;
     _cpuThinking = false;
     _passTimer?.cancel();
+    _fxHoldTimer?.cancel();
     _holdingPass = false;
+    _holdingFx = false;
     _passBanner = null;
     _finished = false;
     _resigned = false;
@@ -264,7 +276,11 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _maybeTriggerCpu() async {
-    if (widget.mode != MatchMode.vsCpu || _finished || _holdingPass || _turn == widget.humanColor) {
+    if (widget.mode != MatchMode.vsCpu ||
+        _finished ||
+        _holdingPass ||
+        _holdingFx ||
+        _turn == widget.humanColor) {
       return;
     }
     final gen = _matchGeneration;
@@ -310,6 +326,7 @@ class _GameScreenState extends State<GameScreen> {
     if (!_omniAssistEnabled ||
         _finished ||
         _holdingPass ||
+        _holdingFx ||
         _cpuThinking ||
         widget.mode == MatchMode.online ||
         !_isHumanTurn) {
@@ -400,6 +417,8 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _applySquare(int sq, {int? engineEval}) {
+    final prevBlack = _black;
+    final prevWhite = _white;
     final me = _turn == PlayerColor.black ? _black : _white;
     final opp = _turn == PlayerColor.black ? _white : _black;
     final applied = widget.engine.applyMove(me, opp, sq);
@@ -450,6 +469,7 @@ class _GameScreenState extends State<GameScreen> {
         nextTurn = _turn;
         forcedPass = true;
         _holdingPass = true;
+        SoundEffects.play('pass', volume: 0.78);
       }
     } else {
       _statusNote = '';
@@ -479,20 +499,46 @@ class _GameScreenState extends State<GameScreen> {
     ));
 
     if (!_finished) {
-      if (forcedPass) {
-        _passTimer?.cancel();
-        _passTimer = Timer(widget.passHoldDuration, () {
-          if (!mounted || _finished) return;
-          setState(() {
-            _holdingPass = false;
-            _passBanner = null;
+      final specialFx = detectSpecialBoardFx(
+        oldBlack: prevBlack,
+        oldWhite: prevWhite,
+        newBlack: _black,
+        newWhite: _white,
+        moveSq: sq,
+        gameFinished: false,
+      );
+
+      void continueTurn() {
+        if (forcedPass) {
+          _passTimer?.cancel();
+          _passTimer = Timer(widget.passHoldDuration, () {
+            if (!mounted || _finished) return;
+            setState(() {
+              _holdingPass = false;
+              _passBanner = null;
+            });
+            _maybeTriggerCpu();
+            _maybeComputeOmniAssist();
           });
+        } else {
           _maybeTriggerCpu();
           _maybeComputeOmniAssist();
+        }
+      }
+
+      if (!forcedPass && specialFx != null && specialFx.blocksTurn) {
+        // Freeze both clocks & hold the next player's turn until the milestone animation finishes.
+        _holdingFx = true;
+        _fxHoldTimer?.cancel();
+        _fxHoldTimer = Timer(Duration(milliseconds: specialFx.durationMs + 40), () {
+          if (!mounted || _finished) return;
+          setState(() {
+            _holdingFx = false;
+          });
+          continueTurn();
         });
       } else {
-        _maybeTriggerCpu();
-        _maybeComputeOmniAssist();
+        continueTurn();
       }
     }
   }
@@ -593,6 +639,17 @@ class _GameScreenState extends State<GameScreen> {
             icon: Icon(_showEvalBar ? Icons.bar_chart : Icons.bar_chart_outlined),
             onPressed: () => setState(() => _showEvalBar = !_showEvalBar),
           ),
+          ListenableBuilder(
+            listenable: AppThemeStore.instance,
+            builder: (context, _) {
+              final sfxOn = AppThemeStore.instance.soundEnabled;
+              return IconButton(
+                tooltip: sfxOn ? 'Mute Sound Effects' : 'Unmute Sound Effects',
+                icon: Icon(sfxOn ? Icons.volume_up_outlined : Icons.volume_off_outlined),
+                onPressed: () => AppThemeStore.instance.setSoundEnabled(!sfxOn),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Themes & Effects',
             icon: const Icon(Icons.palette_outlined),
@@ -644,6 +701,7 @@ class _GameScreenState extends State<GameScreen> {
                         : null,
                     interactive: _isHumanTurn,
                     passBanner: _passBanner,
+                    gameFinished: _finished,
                     onSquareTap: (sq) => setState(() {
                       if (_reviewIndex != null) {
                         _resumeFromSnapshot(_reviewIndex!, triggerCpu: false);

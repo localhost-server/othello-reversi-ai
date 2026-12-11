@@ -4,8 +4,23 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../engine/othello_types.dart';
 import '../../theme/app_theme_store.dart';
+import '../../theme/sound_effects.dart';
 
-enum BoardFxKind { flipGlow, cornerCapture, fullEdge, megaFlip }
+enum BoardFxKind {
+  flipGlow,
+  cornerCapture,
+  trapPunished,
+  fourCornerCrown,
+  fullEdge,
+  fortress,
+  diagonalSlash,
+  crossfire,
+  megaFlip,
+  comebackSurge,
+  bonusTurn,
+  perfectDraw,
+  victoryBurst,
+}
 
 enum BoardEdge { top, bottom, left, right }
 
@@ -16,8 +31,10 @@ class BoardSpecialFx {
     required this.isBlackMover,
     this.flippedMask,
     this.edge,
+    this.isMainDiag = true,
     this.label,
     this.flipCount = 0,
+    this.durationMs = 450,
   });
 
   final BoardFxKind kind;
@@ -25,8 +42,269 @@ class BoardSpecialFx {
   final bool isBlackMover;
   final BigInt? flippedMask;
   final BoardEdge? edge;
+  final bool isMainDiag;
   final String? label;
   final int flipCount;
+  final int durationMs;
+
+  /// Major tactical milestones freeze both clocks & hold the next turn until done.
+  bool get blocksTurn => kind != BoardFxKind.flipGlow;
+}
+
+final BigInt _kTopEdgeMask = BigInt.parse('00000000000000FF', radix: 16);
+final BigInt _kBottomEdgeMask = BigInt.parse('FF00000000000000', radix: 16);
+final BigInt _kLeftEdgeMask = BigInt.parse('0101010101010101', radix: 16);
+final BigInt _kRightEdgeMask = BigInt.parse('8080808080808080', radix: 16);
+final BigInt _kAllCornersMask = bitAt(0) | bitAt(7) | bitAt(56) | bitAt(63);
+final BigInt _kMainDiagMask =
+    bitAt(0) | bitAt(9) | bitAt(18) | bitAt(27) | bitAt(36) | bitAt(45) | bitAt(54) | bitAt(63);
+final BigInt _kAntiDiagMask =
+    bitAt(7) | bitAt(14) | bitAt(21) | bitAt(28) | bitAt(35) | bitAt(42) | bitAt(49) | bitAt(56);
+
+int _countFlippedDirections(int originSq, BigInt flippedMask) {
+  if (flippedMask == BigInt.zero) return 0;
+  final r0 = originSq ~/ 8;
+  final c0 = originSq % 8;
+  const dirs = [
+    (-1, -1),
+    (-1, 0),
+    (-1, 1),
+    (0, -1),
+    (0, 1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+  ];
+  var count = 0;
+  for (final (dr, dc) in dirs) {
+    final nr = r0 + dr;
+    final nc = c0 + dc;
+    if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && hasBit(flippedMask, nr * 8 + nc)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+int _countFullEdges(BigInt side) {
+  var c = 0;
+  if ((side & _kTopEdgeMask) == _kTopEdgeMask) c++;
+  if ((side & _kBottomEdgeMask) == _kBottomEdgeMask) c++;
+  if ((side & _kLeftEdgeMask) == _kLeftEdgeMask) c++;
+  if ((side & _kRightEdgeMask) == _kRightEdgeMask) c++;
+  return c;
+}
+
+BoardEdge? _newlyCompletedEdge(BigInt oldSide, BigInt newSide) {
+  final edges = <(BoardEdge, BigInt)>[
+    (BoardEdge.top, _kTopEdgeMask),
+    (BoardEdge.bottom, _kBottomEdgeMask),
+    (BoardEdge.left, _kLeftEdgeMask),
+    (BoardEdge.right, _kRightEdgeMask),
+  ];
+  for (final (edge, mask) in edges) {
+    if ((oldSide & mask) != mask && (newSide & mask) == mask) {
+      return edge;
+    }
+  }
+  return null;
+}
+
+/// Shared pure detector used by both [GameScreen] (to freeze clocks & hold turns)
+/// and [OthelloBoardWidget] (to play the exact matching celebration animation).
+BoardSpecialFx? detectSpecialBoardFx({
+  required BigInt oldBlack,
+  required BigInt oldWhite,
+  required BigInt newBlack,
+  required BigInt newWhite,
+  required int? moveSq,
+  required bool gameFinished,
+}) {
+  if (!AppThemeStore.instance.fxEnabled) return null;
+  if (moveSq == null || moveSq < 0 || moveSq >= 64) return null;
+
+  final oldTotal = popCount64(oldBlack | oldWhite);
+  final newTotal = popCount64(newBlack | newWhite);
+  if (newTotal != oldTotal + 1) return null;
+
+  final blackMoved = hasBit(newBlack, moveSq) && !hasBit(oldBlack, moveSq);
+  final whiteMoved = hasBit(newWhite, moveSq) && !hasBit(oldWhite, moveSq);
+  if (!blackMoved && !whiteMoved) return null;
+
+  final oldMe = blackMoved ? oldBlack : oldWhite;
+  final newMe = blackMoved ? newBlack : newWhite;
+  final oldOpp = blackMoved ? oldWhite : oldBlack;
+  final newOpp = blackMoved ? newWhite : newBlack;
+  final flippedMask = oldOpp & newMe;
+  final flipCount = popCount64(flippedMask);
+
+  if (gameFinished) {
+    final bCount = popCount64(newBlack);
+    final wCount = popCount64(newWhite);
+    if (bCount == wCount) {
+      return BoardSpecialFx(
+        kind: BoardFxKind.perfectDraw,
+        originSq: moveSq,
+        isBlackMover: blackMoved,
+        flippedMask: flippedMask,
+        label: 'PERFECT DRAW $bCount–$wCount!',
+        flipCount: flipCount,
+        durationMs: 1450,
+      );
+    }
+    final isWipeout = newOpp == BigInt.zero;
+    return BoardSpecialFx(
+      kind: BoardFxKind.victoryBurst,
+      originSq: moveSq,
+      isBlackMover: bCount > wCount,
+      flippedMask: flippedMask,
+      label: isWipeout ? 'TOTAL WIPEOUT!' : 'VICTORY!',
+      flipCount: flipCount,
+      durationMs: 1450,
+    );
+  }
+
+  // 4-Corner Crown: claiming all 4 corners (A1, H1, A8, H8)
+  if ((oldMe & _kAllCornersMask) != _kAllCornersMask &&
+      (newMe & _kAllCornersMask) == _kAllCornersMask) {
+    return BoardSpecialFx(
+      kind: BoardFxKind.fourCornerCrown,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      label: '4-CORNER CROWN!',
+      flipCount: flipCount,
+      durationMs: 1450,
+    );
+  }
+
+  final completedEdge = _newlyCompletedEdge(oldMe, newMe);
+  if (completedEdge != null) {
+    final totalEdges = _countFullEdges(newMe);
+    if (totalEdges >= 2) {
+      return BoardSpecialFx(
+        kind: BoardFxKind.fortress,
+        originSq: moveSq,
+        isBlackMover: blackMoved,
+        flippedMask: flippedMask,
+        edge: completedEdge,
+        label: 'FORTRESS LOCKED!',
+        flipCount: flipCount,
+        durationMs: 1350,
+      );
+    }
+    return BoardSpecialFx(
+      kind: BoardFxKind.fullEdge,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      edge: completedEdge,
+      label: 'EDGE DOMINATED!',
+      flipCount: flipCount,
+      durationMs: 1250,
+    );
+  }
+
+  // Full 8-square Main or Anti-Diagonal secured!
+  final newMainDiag = (oldMe & _kMainDiagMask) != _kMainDiagMask &&
+      (newMe & _kMainDiagMask) == _kMainDiagMask;
+  final newAntiDiag = (oldMe & _kAntiDiagMask) != _kAntiDiagMask &&
+      (newMe & _kAntiDiagMask) == _kAntiDiagMask;
+  if (newMainDiag || newAntiDiag) {
+    return BoardSpecialFx(
+      kind: BoardFxKind.diagonalSlash,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      isMainDiag: newMainDiag,
+      label: 'DIAGONAL SLASH!',
+      flipCount: flipCount,
+      durationMs: 1250,
+    );
+  }
+
+  final isCorner = moveSq == 0 || moveSq == 7 || moveSq == 56 || moveSq == 63;
+  if (isCorner) {
+    final adjX = switch (moveSq) {
+      0 => 9,
+      7 => 14,
+      56 => 49,
+      _ => 54,
+    };
+    final punishedTrap = hasBit(oldOpp, adjX);
+    if (punishedTrap) {
+      return BoardSpecialFx(
+        kind: BoardFxKind.trapPunished,
+        originSq: moveSq,
+        isBlackMover: blackMoved,
+        flippedMask: flippedMask,
+        label: 'TRAP PUNISHED!',
+        flipCount: flipCount,
+        durationMs: 1250,
+      );
+    }
+    return BoardSpecialFx(
+      kind: BoardFxKind.cornerCapture,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      label: 'CORNER LOCKED!',
+      flipCount: flipCount,
+      durationMs: 1150,
+    );
+  }
+
+  // Comeback Surge: trailing by >= 8 discs and flipping straight into the lead!
+  final oldDiff = popCount64(oldMe) - popCount64(oldOpp);
+  final newDiff = popCount64(newMe) - popCount64(newOpp);
+  if (oldDiff <= -8 && newDiff > 0) {
+    return BoardSpecialFx(
+      kind: BoardFxKind.comebackSurge,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      label: 'COMEBACK SURGE!',
+      flipCount: flipCount,
+      durationMs: 1200,
+    );
+  }
+
+  // Crossfire: flipping discs across 3 or more distinct compass lines at once!
+  if (_countFlippedDirections(moveSq, flippedMask) >= 3) {
+    return BoardSpecialFx(
+      kind: BoardFxKind.crossfire,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      label: 'CROSSFIRE!',
+      flipCount: flipCount,
+      durationMs: 1100,
+    );
+  }
+
+  if (flipCount >= 6) {
+    return BoardSpecialFx(
+      kind: BoardFxKind.megaFlip,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      label: '+$flipCount MEGA FLIP!',
+      flipCount: flipCount,
+      durationMs: 1050,
+    );
+  }
+
+  if (flipCount > 0) {
+    return BoardSpecialFx(
+      kind: BoardFxKind.flipGlow,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      flipCount: flipCount,
+      durationMs: 440,
+    );
+  }
+  return null;
 }
 
 /// Renders a disc using the active [AppThemeStore] disc theme (or an explicit
@@ -151,7 +429,6 @@ class _StyledDiscPainter extends CustomPainter {
     }
   }
 
-  /// Translucent bright-neon Holo-Glass discs (board circuit peeks right through!).
   void _paintCyberpunkGlass(Canvas canvas, Offset c, double r, Rect rect) {
     final neon = isBlack ? const Color(0xFFFF2A9D) : const Color(0xFF00F5FF);
     final hotCore = isBlack ? const Color(0xFFFF9BD2) : const Color(0xFFC4FCFF);
@@ -159,7 +436,6 @@ class _StyledDiscPainter extends CustomPainter {
         ? const Color(0xFF28071E).withValues(alpha: 0.56)
         : const Color(0xFF0A4352).withValues(alpha: 0.36);
 
-    // Outer neon bloom
     canvas.drawCircle(
       c,
       r * 1.02,
@@ -168,7 +444,6 @@ class _StyledDiscPainter extends CustomPainter {
         ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.22),
     );
 
-    // Translucent crystal body (semi-transparent so cyberpunk grid shines through!)
     canvas.drawCircle(
       c,
       r * 0.94,
@@ -191,7 +466,6 @@ class _StyledDiscPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // Blazing bright neon outer ring
     final stroke = (r * 0.13).clamp(1.6, 3.6);
     canvas.drawCircle(
       c,
@@ -201,7 +475,6 @@ class _StyledDiscPainter extends CustomPainter {
         ..strokeWidth = stroke
         ..color = neon,
     );
-    // Razor-sharp hot filament inside the outer neon ring
     canvas.drawCircle(
       c,
       r * 0.91,
@@ -211,9 +484,7 @@ class _StyledDiscPainter extends CustomPainter {
         ..color = hotCore.withValues(alpha: 0.92),
     );
 
-    // Inner holographic reticle (distinct shapes so Black vs White read instantly!)
     if (isBlack) {
-      // Magenta double-core cyber ring
       canvas.drawCircle(
         c,
         r * 0.44,
@@ -228,7 +499,6 @@ class _StyledDiscPainter extends CustomPainter {
         Paint()..color = const Color(0xFFFF2A9D).withValues(alpha: 0.65),
       );
     } else {
-      // Cyan segmented halo + luminous frosted core
       final innerRect = Rect.fromCircle(center: c, radius: r * 0.62);
       final arcPaint = Paint()
         ..style = PaintingStyle.stroke
@@ -245,7 +515,6 @@ class _StyledDiscPainter extends CustomPainter {
       );
     }
 
-    // Crisp curved glass highlight crescent
     canvas.drawArc(
       Rect.fromCircle(center: c, radius: r * 0.78),
       -math.pi * 0.88,
@@ -259,7 +528,6 @@ class _StyledDiscPainter extends CustomPainter {
     );
   }
 
-  /// Translucent glowing Plasma Energy Orbs (Solar-Lava vs Frost-Cyan).
   void _paintPlasmaOrb(Canvas canvas, Offset c, double r, Rect rect) {
     final glow = isBlack ? const Color(0xFFFF5A1F) : const Color(0xFF38BDF8);
     canvas.drawCircle(
@@ -387,6 +655,7 @@ class OthelloBoardWidget extends StatefulWidget {
     this.discThemeOverride,
     this.demoFx,
     this.demoFxSerial = 0,
+    this.gameFinished = false,
   });
 
   final BigInt black;
@@ -404,20 +673,19 @@ class OthelloBoardWidget extends StatefulWidget {
   final DiscThemeId? discThemeOverride;
   final BoardSpecialFx? demoFx;
   final int demoFxSerial;
+  final bool gameFinished;
 
   @override
   State<OthelloBoardWidget> createState() => _OthelloBoardWidgetState();
 }
 
 class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
-    with SingleTickerProviderStateMixin {
-  static final BigInt _topEdge = BigInt.parse('00000000000000FF', radix: 16);
-  static final BigInt _bottomEdge = BigInt.parse('FF00000000000000', radix: 16);
-  static final BigInt _leftEdge = BigInt.parse('0101010101010101', radix: 16);
-  static final BigInt _rightEdge = BigInt.parse('8080808080808080', radix: 16);
-
+    with TickerProviderStateMixin {
   late final AnimationController _fxController;
+  late final AnimationController _flipController;
   BoardSpecialFx? _activeFx;
+  BigInt _animFlippedMask = BigInt.zero;
+  int? _animOriginSq;
 
   @override
   void initState() {
@@ -430,38 +698,59 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
           setState(() => _activeFx = null);
         }
       });
+    _flipController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() {
+            _animFlippedMask = BigInt.zero;
+            _animOriginSq = null;
+          });
+        }
+      });
   }
 
   @override
   void dispose() {
     _fxController.dispose();
+    _flipController.dispose();
     super.dispose();
   }
 
   void _triggerFx(BoardSpecialFx fx) {
     _activeFx = fx;
-    _fxController.duration = switch (fx.kind) {
-      BoardFxKind.fullEdge => const Duration(milliseconds: 1250),
-      BoardFxKind.cornerCapture => const Duration(milliseconds: 1150),
-      BoardFxKind.megaFlip => const Duration(milliseconds: 1050),
-      BoardFxKind.flipGlow => const Duration(milliseconds: 420),
-    };
+    _fxController.duration = Duration(milliseconds: fx.durationMs);
     _fxController.forward(from: 0.0);
-  }
 
-  BoardEdge? _detectNewlyCompletedEdge(BigInt oldSide, BigInt newSide) {
-    final edges = <(BoardEdge, BigInt)>[
-      (BoardEdge.top, _topEdge),
-      (BoardEdge.bottom, _bottomEdge),
-      (BoardEdge.left, _leftEdge),
-      (BoardEdge.right, _rightEdge),
-    ];
-    for (final (edge, mask) in edges) {
-      if ((oldSide & mask) != mask && (newSide & mask) == mask) {
-        return edge;
-      }
+    switch (fx.kind) {
+      case BoardFxKind.flipGlow:
+        SoundEffects.play('place', volume: 0.78, rate: fx.isBlackMover ? 0.96 : 1.05);
+        if (fx.flipCount > 0) {
+          final rate = (0.95 + (fx.flipCount.clamp(1, 6) * 0.045)).clamp(0.95, 1.25);
+          SoundEffects.play('flip', volume: 0.55, rate: rate);
+        }
+      case BoardFxKind.cornerCapture:
+      case BoardFxKind.trapPunished:
+      case BoardFxKind.fourCornerCrown:
+        SoundEffects.play('place', volume: 0.75);
+        SoundEffects.play('corner', volume: 0.92, rate: fx.kind == BoardFxKind.fourCornerCrown ? 1.08 : 1.0);
+      case BoardFxKind.fullEdge:
+      case BoardFxKind.fortress:
+      case BoardFxKind.diagonalSlash:
+        SoundEffects.play('place', volume: 0.72);
+        SoundEffects.play('edge', volume: 0.90, rate: fx.kind == BoardFxKind.fortress ? 1.08 : 1.0);
+      case BoardFxKind.crossfire:
+      case BoardFxKind.megaFlip:
+      case BoardFxKind.comebackSurge:
+        SoundEffects.play('place', volume: 0.75);
+        SoundEffects.play('surge', volume: 0.88);
+      case BoardFxKind.bonusTurn:
+        SoundEffects.play('pass', volume: 0.80);
+      case BoardFxKind.victoryBurst:
+      case BoardFxKind.perfectDraw:
+        SoundEffects.play('victory', volume: 0.95);
     }
-    return null;
   }
 
   @override
@@ -473,63 +762,96 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
       return;
     }
 
-    if (!AppThemeStore.instance.fxEnabled) return;
-
-    final oldTotal = popCount64(oldWidget.black | oldWidget.white);
-    final newTotal = popCount64(widget.black | widget.white);
-    final sq = widget.lastMove;
-    if (sq == null || sq < 0 || sq >= 64 || newTotal != oldTotal + 1) return;
-
-    final blackMoved = hasBit(widget.black, sq) && !hasBit(oldWidget.black, sq);
-    final whiteMoved = hasBit(widget.white, sq) && !hasBit(oldWidget.white, sq);
-    if (!blackMoved && !whiteMoved) return;
-
-    final oldMe = blackMoved ? oldWidget.black : oldWidget.white;
-    final newMe = blackMoved ? widget.black : widget.white;
-    final oldOpp = blackMoved ? oldWidget.white : oldWidget.black;
-    final flippedMask = oldOpp & newMe;
-    final flipCount = popCount64(flippedMask);
-
-    final completedEdge = _detectNewlyCompletedEdge(oldMe, newMe);
-    final isCorner = sq == 0 || sq == 7 || sq == 56 || sq == 63;
-
-    if (completedEdge != null) {
-      _triggerFx(BoardSpecialFx(
-        kind: BoardFxKind.fullEdge,
-        originSq: sq,
-        isBlackMover: blackMoved,
-        flippedMask: flippedMask,
-        edge: completedEdge,
-        label: 'EDGE DOMINATED!',
-        flipCount: flipCount,
-      ));
-    } else if (isCorner) {
-      _triggerFx(BoardSpecialFx(
-        kind: BoardFxKind.cornerCapture,
-        originSq: sq,
-        isBlackMover: blackMoved,
-        flippedMask: flippedMask,
-        label: 'CORNER LOCKED!',
-        flipCount: flipCount,
-      ));
-    } else if (flipCount >= 6) {
-      _triggerFx(BoardSpecialFx(
-        kind: BoardFxKind.megaFlip,
-        originSq: sq,
-        isBlackMover: blackMoved,
-        flippedMask: flippedMask,
-        label: '+$flipCount MEGA FLIP!',
-        flipCount: flipCount,
-      ));
-    } else if (flipCount > 0) {
-      _triggerFx(BoardSpecialFx(
-        kind: BoardFxKind.flipGlow,
-        originSq: sq,
-        isBlackMover: blackMoved,
-        flippedMask: flippedMask,
-        flipCount: flipCount,
-      ));
+    if (!AppThemeStore.instance.fxEnabled) {
+      if (popCount64(widget.black | widget.white) ==
+          popCount64(oldWidget.black | oldWidget.white) + 1) {
+        SoundEffects.play('place', volume: 0.78);
+      }
+      return;
     }
+
+    final fx = detectSpecialBoardFx(
+      oldBlack: oldWidget.black,
+      oldWhite: oldWidget.white,
+      newBlack: widget.black,
+      newWhite: widget.white,
+      moveSq: widget.lastMove,
+      gameFinished: widget.gameFinished && !oldWidget.gameFinished,
+    );
+
+    if (fx != null) {
+      // Staggered 3D coin-flip wave + drop-in bounce on every real move
+      _animOriginSq = fx.originSq;
+      _animFlippedMask = fx.flippedMask ?? BigInt.zero;
+      _flipController.forward(from: 0.0);
+      _triggerFx(fx);
+    }
+  }
+
+  Widget _buildAnimatedDisc({
+    required int sq,
+    required bool isBlack,
+    required bool isLast,
+    required DiscThemeId discTheme,
+  }) {
+    final isDropped = _animOriginSq == sq && _flipController.isAnimating;
+    final isFlipped = hasBit(_animFlippedMask, sq) && _flipController.isAnimating;
+
+    if (!isDropped && !isFlipped) {
+      return OmniDiscWidget(
+        isBlack: isBlack,
+        isLast: isLast,
+        discThemeOverride: discTheme,
+      );
+    }
+
+    return AnimatedBuilder(
+      animation: _flipController,
+      builder: (context, _) {
+        final rawT = _flipController.value;
+        if (isDropped) {
+          final dropT = (rawT / 0.55).clamp(0.0, 1.0);
+          final scale = 0.52 + 0.48 * Curves.easeOutBack.transform(dropT);
+          return Transform.scale(
+            scale: scale,
+            child: OmniDiscWidget(
+              isBlack: isBlack,
+              isLast: isLast,
+              discThemeOverride: discTheme,
+            ),
+          );
+        }
+
+        // Staggered 3D Y-axis coin-flip wave radiating out from _animOriginSq
+        final origin = _animOriginSq ?? sq;
+        final dr = (sq ~/ 8 - origin ~/ 8).abs();
+        final dc = (sq % 8 - origin % 8).abs();
+        final dist = math.max(dr, dc).clamp(1, 7);
+        final delay = ((dist - 1) * 0.075).clamp(0.0, 0.36);
+        final localT = ((rawT - delay) / (1.0 - delay)).clamp(0.0, 1.0);
+        final angle = localT * math.pi;
+        final showingNew = localT >= 0.5;
+        final effectiveAngle = showingNew ? (angle - math.pi) : angle;
+        final liftScale = 1.0 + 0.14 * math.sin(localT * math.pi);
+
+        final matrix = Matrix4.identity()
+          ..setEntry(3, 2, 0.0022)
+          ..rotateY(effectiveAngle);
+
+        return Transform(
+          alignment: Alignment.center,
+          transform: matrix,
+          child: Transform.scale(
+            scale: liftScale,
+            child: OmniDiscWidget(
+              isBlack: showingNew ? isBlack : !isBlack,
+              isLast: isLast,
+              discThemeOverride: discTheme,
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -658,10 +980,11 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                                               if (isBlack || isWhite)
                                                 Padding(
                                                   padding: const EdgeInsets.all(1.8),
-                                                  child: OmniDiscWidget(
+                                                  child: _buildAnimatedDisc(
+                                                    sq: sq,
                                                     isBlack: isBlack,
                                                     isLast: isLast,
-                                                    discThemeOverride: discTheme,
+                                                    discTheme: discTheme,
                                                   ),
                                                 ),
                                               if (!isBlack && !isWhite && isLegal)
@@ -677,13 +1000,11 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                                       );
                                     },
                                   ),
-                                  // Board theme circuit / laser / inlay overlay
                                   IgnorePointer(
                                     child: CustomPaint(
                                       painter: _BoardThemeOverlayPainter(spec),
                                     ),
                                   ),
-                                  // Special Event Animation Overlay (Corner, Full Edge, Mega Flip, Flip Glow)
                                   if (_activeFx != null)
                                     IgnorePointer(
                                       child: AnimatedBuilder(
@@ -709,22 +1030,30 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                   ],
                 ),
               ),
-              // Floating holographic badge for Corner / Edge / Mega-Flip milestones
               if (_activeFx != null && _activeFx!.label != null)
                 IgnorePointer(
                   child: AnimatedBuilder(
                     animation: _fxController,
                     builder: (context, _) {
                       final t = _fxController.value;
-                      final opacity = t < 0.18
-                          ? (t / 0.18)
-                          : (t > 0.72 ? (1.0 - (t - 0.72) / 0.28).clamp(0.0, 1.0) : 1.0);
-                      final scale = 0.86 + 0.16 * Curves.easeOutBack.transform(t.clamp(0.0, 0.45) / 0.45);
-                      final accent = _activeFx!.kind == BoardFxKind.fullEdge
-                          ? spec.secondaryAccent
-                          : (_activeFx!.kind == BoardFxKind.cornerCapture
-                              ? const Color(0xFFFFD166)
-                              : spec.primaryAccent);
+                      final opacity = t < 0.16
+                          ? (t / 0.16)
+                          : (t > 0.76 ? (1.0 - (t - 0.76) / 0.24).clamp(0.0, 1.0) : 1.0);
+                      final scale = 0.84 +
+                          0.18 * Curves.easeOutBack.transform(t.clamp(0.0, 0.42) / 0.42);
+                      final accent = switch (_activeFx!.kind) {
+                        BoardFxKind.fullEdge || BoardFxKind.fortress || BoardFxKind.diagonalSlash =>
+                          spec.secondaryAccent,
+                        BoardFxKind.cornerCapture ||
+                        BoardFxKind.fourCornerCrown ||
+                        BoardFxKind.victoryBurst =>
+                          const Color(0xFFFFD166),
+                        BoardFxKind.trapPunished || BoardFxKind.crossfire =>
+                          const Color(0xFFFF5A36),
+                        BoardFxKind.comebackSurge => const Color(0xFF34F5A4),
+                        BoardFxKind.perfectDraw || BoardFxKind.bonusTurn => spec.primaryAccent,
+                        _ => spec.primaryAccent,
+                      };
                       return Opacity(
                         opacity: opacity,
                         child: Transform.translate(
@@ -734,14 +1063,14 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                               decoration: BoxDecoration(
-                                color: spec.scaffoldBg.withValues(alpha: 0.90),
+                                color: spec.scaffoldBg.withValues(alpha: 0.92),
                                 borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: accent, width: 1.6),
+                                border: Border.all(color: accent, width: 1.7),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: accent.withValues(alpha: 0.48),
-                                    blurRadius: 16,
-                                    spreadRadius: 1,
+                                    color: accent.withValues(alpha: 0.52),
+                                    blurRadius: 18,
+                                    spreadRadius: 1.2,
                                   ),
                                 ],
                               ),
@@ -812,28 +1141,11 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
 
   Widget _legalOverlay(int? score, int? bestScore, BoardThemeSpec spec, {bool isAssist = false}) {
     if (isAssist && !widget.showHeatmap) {
-      return Container(
-        width: 24,
-        height: 24,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: const Color(0xFFFF5A36).withValues(alpha: 0.25),
-          border: Border.all(color: const Color(0xFFFF5A36), width: 2.2),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFFFF5A36).withValues(alpha: 0.6),
-              blurRadius: 7,
-            ),
-          ],
-        ),
-        alignment: Alignment.center,
-        child: Container(
-          width: 9,
-          height: 9,
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            color: Color(0xFFFF3B30),
-          ),
+      return SizedBox(
+        width: 28,
+        height: 28,
+        child: CustomPaint(
+          painter: _OmniAssistReticlePainter(),
         ),
       );
     }
@@ -943,6 +1255,51 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
   }
 }
 
+class _OmniAssistReticlePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width * 0.44;
+    // Soft crimson outer aura
+    canvas.drawCircle(
+      c,
+      r,
+      Paint()
+        ..color = const Color(0xFFFF453A).withValues(alpha: 0.24)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+    // 4 segmented futuristic target arcs
+    final arcPaint = Paint()
+      ..color = const Color(0xFFFF5A36)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    final rect = Rect.fromCircle(center: c, radius: r);
+    for (var i = 0; i < 4; i++) {
+      canvas.drawArc(rect, i * (math.pi / 2) + 0.28, math.pi / 2 - 0.56, false, arcPaint);
+    }
+    // 4 crisp crosshair ticks
+    final tickPaint = Paint()
+      ..color = const Color(0xFFFFB29B)
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 4; i++) {
+      final a = i * (math.pi / 2);
+      canvas.drawLine(
+        c + Offset(math.cos(a) * (r * 0.62), math.sin(a) * (r * 0.62)),
+        c + Offset(math.cos(a) * (r * 1.06), math.sin(a) * (r * 1.06)),
+        tickPaint,
+      );
+    }
+    // Glowing red center dot
+    canvas.drawCircle(c, 4.4, Paint()..color = const Color(0xFFFF3B30));
+    canvas.drawCircle(c, 1.8, Paint()..color = const Color(0xFFFFD8C8));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class _BoardThemeOverlayPainter extends CustomPainter {
   const _BoardThemeOverlayPainter(this.spec);
   final BoardThemeSpec spec;
@@ -979,12 +1336,10 @@ class _BoardThemeOverlayPainter extends CustomPainter {
     final node1 = Paint()..color = spec.tracePrimary.withValues(alpha: 0.78);
     final node2 = Paint()..color = spec.traceSecondary.withValues(alpha: 0.78);
 
-    // Central cross axis
     canvas.drawLine(Offset(mid, 0), Offset(mid, size.height), primary);
     canvas.drawLine(Offset(0, mid), Offset(size.width, mid), primary);
 
     if (spec.circuitStyle == 'cyberpunk') {
-      // Glowing magenta/cyan laser crosshairs + neon corner brackets
       canvas.drawLine(Offset(cell * 2, 0), Offset(cell * 2, size.height), secondary);
       canvas.drawLine(Offset(cell * 6, 0), Offset(cell * 6, size.height), secondary);
       canvas.drawLine(Offset(0, cell * 2), Offset(size.width, cell * 2), secondary);
@@ -995,7 +1350,6 @@ class _BoardThemeOverlayPainter extends CustomPainter {
         ..strokeWidth = 2.0
         ..style = PaintingStyle.stroke;
       final bLen = cell * 0.38;
-      // 4 glowing corner target brackets
       canvas.drawPath(Path()..moveTo(3, bLen)..lineTo(3, 3)..lineTo(bLen, 3), bracket);
       canvas.drawPath(
           Path()..moveTo(size.width - bLen, 3)..lineTo(size.width - 3, 3)..lineTo(size.width - 3, bLen),
@@ -1018,11 +1372,10 @@ class _BoardThemeOverlayPainter extends CustomPainter {
     }
 
     if (spec.circuitStyle == 'luxury') {
-      // Champagne gold inner frame & geometric diamond star inlays
       final boxRect = Rect.fromLTWH(cell, cell, cell * 6, cell * 6);
       canvas.drawRect(boxRect, secondary);
       for (final p in starPoints) {
-        final d = 4.2;
+        const d = 4.2;
         final diamond = Path()
           ..moveTo(p.dx, p.dy - d)
           ..lineTo(p.dx + d, p.dy)
@@ -1036,7 +1389,6 @@ class _BoardThemeOverlayPainter extends CustomPainter {
     }
 
     if (spec.circuitStyle == 'arctic') {
-      // Crystalline diagonal frost diamond connecting midpoints
       final crystal = Path()
         ..moveTo(mid, cell)
         ..lineTo(cell * 7, mid)
@@ -1051,7 +1403,6 @@ class _BoardThemeOverlayPainter extends CustomPainter {
       return;
     }
 
-    // Default 'neural' (Omni Cyber): parallel gold micro-bus + 45-deg circuit elbows
     canvas.drawLine(Offset(mid - 3.5, cell * 1.5), Offset(mid - 3.5, cell * 6.5), secondary);
     canvas.drawLine(Offset(cell * 1.5, mid + 3.5), Offset(cell * 6.5, mid + 3.5), secondary);
 
@@ -1088,6 +1439,30 @@ class _SpecialEventFxPainter extends CustomPainter {
   Offset _cellCenter(int sq, double cell) =>
       Offset((sq % 8 + 0.5) * cell, (sq ~/ 8 + 0.5) * cell);
 
+  void _drawParticleSparks(
+    Canvas canvas,
+    Offset origin,
+    double cell,
+    Color c1,
+    Color c2,
+    int count,
+    double maxDist,
+    double fade,
+  ) {
+    final ease = Curves.easeOutQuart.transform(t);
+    for (var i = 0; i < count; i++) {
+      final angle = (i * 2.399963) + 0.4; // Golden angle spread for organic spark cloud
+      final dist = cell * (0.28 + maxDist * ease * (0.55 + 0.45 * ((i * 37) % 10) / 10.0));
+      final p = origin + Offset(math.cos(angle) * dist, math.sin(angle) * dist);
+      final sparkR = (3.4 * fade * (0.6 + 0.4 * (i % 3) / 2.0)).clamp(0.7, 3.8);
+      canvas.drawCircle(
+        p,
+        sparkR,
+        Paint()..color = (i.isEven ? c1 : c2).withValues(alpha: 0.9 * fade),
+      );
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final cell = size.width / 8.0;
@@ -1095,9 +1470,22 @@ class _SpecialEventFxPainter extends CustomPainter {
     final origin = _cellCenter(fx.originSq, cell);
     final fxColor = fx.isBlackMover ? spec.tertiaryAccent : spec.primaryAccent;
 
-    // 1. Subtle neon ring flash on flipped squares
+    // Landing impact ripple on origin square
+    final impactFade = (1.0 - t * 1.9).clamp(0.0, 1.0);
+    if (impactFade > 0) {
+      canvas.drawCircle(
+        origin,
+        cell * (0.36 + 0.65 * Curves.easeOut.transform((t * 1.9).clamp(0.0, 1.0))),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4 * impactFade
+          ..color = fxColor.withValues(alpha: 0.78 * impactFade),
+      );
+    }
+
+    // Neon ring flash on flipped squares
     if (fx.flippedMask != null && fx.flippedMask != BigInt.zero) {
-      final flipFade = (1.0 - t * 1.4).clamp(0.0, 1.0);
+      final flipFade = (1.0 - t * 1.35).clamp(0.0, 1.0);
       if (flipFade > 0) {
         final ringPaint = Paint()
           ..style = PaintingStyle.stroke
@@ -1112,67 +1500,81 @@ class _SpecialEventFxPainter extends CustomPainter {
       }
     }
 
-    if (fx.kind == BoardFxKind.cornerCapture) {
-      final burstColor = const Color(0xFFFFD166);
+    if (fx.kind == BoardFxKind.cornerCapture || fx.kind == BoardFxKind.trapPunished) {
+      final isTrap = fx.kind == BoardFxKind.trapPunished;
+      final burstColor = isTrap ? const Color(0xFFFF5A36) : const Color(0xFFFFD166);
       final ease = Curves.easeOutCubic.transform(t);
-      // Twin expanding shockwaves from the captured corner
-      for (final mult in [1.0, 0.64]) {
-        final radius = cell * (0.4 + 4.4 * ease * mult);
+      for (final mult in [1.0, 0.68, 0.42]) {
+        final radius = cell * (0.4 + 4.8 * ease * mult);
         canvas.drawCircle(
           origin,
           radius,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = (4.2 * fade).clamp(0.8, 4.2)
+            ..strokeWidth = (4.4 * fade).clamp(0.8, 4.4)
             ..color = burstColor.withValues(alpha: 0.85 * fade)
             ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4 * fade),
         );
       }
-      // Radiating corner energy rays
       final rayPaint = Paint()
-        ..color = spec.primaryAccent.withValues(alpha: 0.78 * fade)
-        ..strokeWidth = 2.2 * fade
+        ..color = (isTrap ? const Color(0xFFFFD166) : spec.primaryAccent)
+            .withValues(alpha: 0.82 * fade)
+        ..strokeWidth = 2.4 * fade
         ..strokeCap = StrokeCap.round;
       for (var i = 0; i < 12; i++) {
         final angle = i * (math.pi / 6);
         final r0 = cell * (0.35 + 1.4 * ease);
-        final r1 = cell * (0.85 + 2.7 * ease);
+        final r1 = cell * (0.95 + 3.0 * ease);
         canvas.drawLine(
           origin + Offset(math.cos(angle) * r0, math.sin(angle) * r0),
           origin + Offset(math.cos(angle) * r1, math.sin(angle) * r1),
           rayPaint,
         );
       }
-    } else if (fx.kind == BoardFxKind.fullEdge && fx.edge != null) {
+      _drawParticleSparks(
+        canvas,
+        origin,
+        cell,
+        burstColor,
+        spec.primaryAccent,
+        18,
+        3.6,
+        fade,
+      );
+    } else if ((fx.kind == BoardFxKind.fullEdge || fx.kind == BoardFxKind.fortress) &&
+        fx.edge != null) {
       final edgeColor = spec.secondaryAccent;
       final sweep = Curves.easeOutCubic.transform(t.clamp(0.0, 0.78) / 0.78);
       final (Offset p0, Offset p1) = switch (fx.edge!) {
         BoardEdge.top => (Offset(0, cell * 0.5), Offset(size.width, cell * 0.5)),
-        BoardEdge.bottom => (Offset(0, size.height - cell * 0.5), Offset(size.width, size.height - cell * 0.5)),
+        BoardEdge.bottom => (
+            Offset(0, size.height - cell * 0.5),
+            Offset(size.width, size.height - cell * 0.5)
+          ),
         BoardEdge.left => (Offset(cell * 0.5, 0), Offset(cell * 0.5, size.height)),
-        BoardEdge.right => (Offset(size.width - cell * 0.5, 0), Offset(size.width - cell * 0.5, size.height)),
+        BoardEdge.right => (
+            Offset(size.width - cell * 0.5, 0),
+            Offset(size.width - cell * 0.5, size.height)
+          ),
       };
       final currentEnd = Offset.lerp(p0, p1, sweep)!;
-      // Outer glowing plasma beam
       canvas.drawLine(
         p0,
         currentEnd,
         Paint()
-          ..color = edgeColor.withValues(alpha: 0.75 * fade)
-          ..strokeWidth = cell * 0.52 * fade
+          ..color = edgeColor.withValues(alpha: 0.78 * fade)
+          ..strokeWidth = cell * 0.56 * fade
           ..strokeCap = StrokeCap.round
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 10),
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
       );
-      // Hot bright core laser line
       canvas.drawLine(
         p0,
         currentEnd,
         Paint()
-          ..color = Colors.white.withValues(alpha: 0.92 * fade)
-          ..strokeWidth = 3.2 * fade
+          ..color = Colors.white.withValues(alpha: 0.94 * fade)
+          ..strokeWidth = 3.4 * fade
           ..strokeCap = StrokeCap.round,
       );
-      // Glowing pulse rings along each square of the secured edge
       for (var i = 0; i < 8; i++) {
         final sq = switch (fx.edge!) {
           BoardEdge.top => i,
@@ -1183,31 +1585,206 @@ class _SpecialEventFxPainter extends CustomPainter {
         final c = _cellCenter(sq, cell);
         canvas.drawCircle(
           c,
-          cell * (0.42 + 0.16 * t),
+          cell * (0.42 + 0.18 * t),
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.0 * fade
-            ..color = spec.primaryAccent.withValues(alpha: 0.85 * fade),
+            ..strokeWidth = 2.1 * fade
+            ..color = spec.primaryAccent.withValues(alpha: 0.86 * fade),
         );
       }
+      if (fx.kind == BoardFxKind.fortress) {
+        // Golden perimeter flash around the entire board for multi-edge Fortress!
+        canvas.drawRect(
+          Rect.fromLTWH(2, 2, size.width - 4, size.height - 4),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5.0 * fade
+            ..color = const Color(0xFFFFD166).withValues(alpha: 0.75 * fade)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        );
+      }
+      _drawParticleSparks(canvas, currentEnd, cell, edgeColor, Colors.white, 14, 2.2, fade);
     } else if (fx.kind == BoardFxKind.megaFlip) {
       final ease = Curves.easeOutQuart.transform(t);
       canvas.drawCircle(
         origin,
-        cell * (0.5 + 3.8 * ease),
+        cell * (0.5 + 4.1 * ease),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.6 * fade
-          ..color = spec.primaryAccent.withValues(alpha: 0.85 * fade)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4),
+          ..strokeWidth = 3.8 * fade
+          ..color = spec.primaryAccent.withValues(alpha: 0.88 * fade)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
       );
       canvas.drawCircle(
         origin,
-        cell * (0.3 + 2.4 * ease),
+        cell * (0.3 + 2.6 * ease),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2 * fade
-          ..color = spec.secondaryAccent.withValues(alpha: 0.8 * fade),
+          ..strokeWidth = 2.4 * fade
+          ..color = spec.secondaryAccent.withValues(alpha: 0.82 * fade),
+      );
+      _drawParticleSparks(
+        canvas,
+        origin,
+        cell,
+        spec.primaryAccent,
+        spec.secondaryAccent,
+        20,
+        3.4,
+        fade,
+      );
+    } else if (fx.kind == BoardFxKind.fourCornerCrown) {
+      final gold = const Color(0xFFFFD166);
+      final ease = Curves.easeOutCubic.transform(t);
+      final corners = [
+        _cellCenter(0, cell),
+        _cellCenter(7, cell),
+        _cellCenter(63, cell),
+        _cellCenter(56, cell),
+      ];
+      // Glowing golden quadrilateral laser connecting all 4 corners
+      final quad = Path()
+        ..moveTo(corners[0].dx, corners[0].dy)
+        ..lineTo(corners[1].dx, corners[1].dy)
+        ..lineTo(corners[2].dx, corners[2].dy)
+        ..lineTo(corners[3].dx, corners[3].dy)
+        ..close();
+      canvas.drawPath(
+        quad,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6.0 * fade
+          ..color = gold.withValues(alpha: 0.78 * fade)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+      );
+      canvas.drawPath(
+        quad,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4 * fade
+          ..color = Colors.white.withValues(alpha: 0.9 * fade),
+      );
+      for (final c in corners) {
+        canvas.drawCircle(
+          c,
+          cell * (0.4 + 2.8 * ease),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.2 * fade
+            ..color = gold.withValues(alpha: 0.85 * fade),
+        );
+        _drawParticleSparks(canvas, c, cell, gold, spec.primaryAccent, 8, 2.2, fade);
+      }
+    } else if (fx.kind == BoardFxKind.diagonalSlash) {
+      final p0 = fx.isMainDiag ? Offset(cell * 0.4, cell * 0.4) : Offset(size.width - cell * 0.4, cell * 0.4);
+      final p1 = fx.isMainDiag
+          ? Offset(size.width - cell * 0.4, size.height - cell * 0.4)
+          : Offset(cell * 0.4, size.height - cell * 0.4);
+      final sweep = Curves.easeOutCubic.transform(t.clamp(0.0, 0.78) / 0.78);
+      final tip = Offset.lerp(p0, p1, sweep)!;
+      canvas.drawLine(
+        p0,
+        tip,
+        Paint()
+          ..color = spec.secondaryAccent.withValues(alpha: 0.82 * fade)
+          ..strokeWidth = cell * 0.48 * fade
+          ..strokeCap = StrokeCap.round
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+      );
+      canvas.drawLine(
+        p0,
+        tip,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.95 * fade)
+          ..strokeWidth = 3.2 * fade
+          ..strokeCap = StrokeCap.round,
+      );
+      _drawParticleSparks(canvas, tip, cell, spec.secondaryAccent, spec.primaryAccent, 18, 2.6, fade);
+    } else if (fx.kind == BoardFxKind.crossfire) {
+      final ease = Curves.easeOutQuart.transform(t);
+      final beamGlow = Paint()
+        ..color = const Color(0xFFFF5A36).withValues(alpha: 0.78 * fade)
+        ..strokeWidth = 5.5 * fade
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+      final beamCore = Paint()
+        ..color = Colors.white.withValues(alpha: 0.92 * fade)
+        ..strokeWidth = 2.0 * fade
+        ..strokeCap = StrokeCap.round;
+      // Fire glowing laser rays from origin square to every flipped square
+      if (fx.flippedMask != null) {
+        for (var sq = 0; sq < 64; sq++) {
+          if (hasBit(fx.flippedMask!, sq)) {
+            final target = Offset.lerp(origin, _cellCenter(sq, cell), ease)!;
+            canvas.drawLine(origin, target, beamGlow);
+            canvas.drawLine(origin, target, beamCore);
+          }
+        }
+      }
+      _drawParticleSparks(canvas, origin, cell, const Color(0xFFFF5A36), spec.primaryAccent, 18, 3.0, fade);
+    } else if (fx.kind == BoardFxKind.comebackSurge) {
+      final sweepY = size.height * (1.0 - Curves.easeOutCubic.transform(t));
+      final surgeColor = const Color(0xFF34F5A4);
+      canvas.drawLine(
+        Offset(0, sweepY),
+        Offset(size.width, sweepY),
+        Paint()
+          ..color = surgeColor.withValues(alpha: 0.82 * fade)
+          ..strokeWidth = cell * 0.6 * fade
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+      );
+      canvas.drawLine(
+        Offset(0, sweepY),
+        Offset(size.width, sweepY),
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.9 * fade)
+          ..strokeWidth = 2.6 * fade,
+      );
+      _drawParticleSparks(canvas, Offset(size.width / 2, sweepY), cell, surgeColor, spec.primaryAccent, 20, 3.8, fade);
+    } else if (fx.kind == BoardFxKind.perfectDraw) {
+      final boardCenter = Offset(size.width / 2, size.height / 2);
+      final ease = Curves.easeOutCubic.transform(t);
+      final spread = size.width * 0.16 * (1.0 - ease * 0.5);
+      canvas.drawCircle(
+        boardCenter - Offset(spread, 0),
+        size.width * 0.36 * ease,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.0 * fade
+          ..color = const Color(0xFFFF5A36).withValues(alpha: 0.85 * fade),
+      );
+      canvas.drawCircle(
+        boardCenter + Offset(spread, 0),
+        size.width * 0.36 * ease,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.0 * fade
+          ..color = spec.primaryAccent.withValues(alpha: 0.85 * fade),
+      );
+    } else if (fx.kind == BoardFxKind.victoryBurst) {
+      final boardCenter = Offset(size.width / 2, size.height / 2);
+      final ease = Curves.easeOutCubic.transform(t);
+      for (final mult in [1.0, 0.72, 0.45]) {
+        canvas.drawCircle(
+          boardCenter,
+          size.width * 0.75 * ease * mult,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.6 * fade
+            ..color = (mult > 0.6 ? const Color(0xFFFFD166) : spec.primaryAccent)
+                .withValues(alpha: 0.82 * fade)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        );
+      }
+      _drawParticleSparks(
+        canvas,
+        boardCenter,
+        cell,
+        const Color(0xFFFFD166),
+        spec.primaryAccent,
+        32,
+        4.6,
+        fade,
       );
     }
   }
