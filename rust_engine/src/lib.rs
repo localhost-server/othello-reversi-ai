@@ -1,4 +1,8 @@
-use std::sync::Mutex;
+pub mod patterns;
+
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 const NOT_A_FILE: u64 = 0xFEFE_FEFE_FEFE_FEFE;
@@ -21,6 +25,7 @@ const INF: i32 = 10_000_000;
 const EXACT_WIN_BASE: i32 = 500_000;
 
 const EVAL_V2_SALT: u64 = 0x55AA_33CC_9966_F00F;
+const EVAL_OMNI_SALT: u64 = 0x9933_CC66_AA55_11EE;
 const EXACT_SALT: u64 = 0xA5A5_5A5A_1234_5678;
 
 const POS_WEIGHTS: [i32; 64] = [
@@ -177,6 +182,10 @@ pub fn calc_flips(me: u64, opp: u64, sq: i32) -> u64 {
 
 /// Exact 4-axis unflippable disc propagation (corners + full rows/cols/diagonals).
 fn stable_discs(p: u64, occ: u64) -> u64 {
+    // Fast skip: a player with zero corners cannot have a stable disc until >= 22 discs fill 4 intersecting axes
+    if (p & CORNERS_MASK) == 0 && occ.count_ones() < 22 {
+        return 0;
+    }
     let mut full_h = 0u64;
     for r in 0..8 {
         let mask = 0xFFu64 << (r * 8);
@@ -221,6 +230,62 @@ fn stable_discs(p: u64, occ: u64) -> u64 {
         stable = next;
     }
     stable
+}
+
+#[inline]
+pub fn potential_mobility_diff(me: u64, opp: u64) -> i32 {
+    let empty = !(me | opp);
+    (adj8(opp) & empty).count_ones() as i32 - (adj8(me) & empty).count_ones() as i32
+}
+
+#[inline]
+pub fn stable_disc_diff(me: u64, opp: u64) -> i32 {
+    let occ = me | opp;
+    stable_discs(me, occ).count_ones() as i32 - stable_discs(opp, occ).count_ones() as i32
+}
+
+/// Neural N-Tuple Pattern Evaluator for **Omni** (647,388 self-play trained weights).
+pub fn evaluate_omni(me: u64, opp: u64) -> i32 {
+    let occ = me | opp;
+    let total_discs = occ.count_ones() as i32;
+    let empty_cnt = 64 - total_discs;
+
+    let my_moves = legal_moves(me, opp);
+    let opp_moves = legal_moves(opp, me);
+    if my_moves == 0 && opp_moves == 0 {
+        return exact_to_score(me.count_ones() as i32 - opp.count_ones() as i32);
+    }
+
+    let my_mob = my_moves.count_ones() as i32;
+    let opp_mob = opp_moves.count_ones() as i32;
+    let empty = !occ;
+    let pot_diff = (adj8(opp) & empty).count_ones() as i32 - (adj8(me) & empty).count_ones() as i32;
+    let parity = if (empty_cnt & 1) != 0 { 1 } else { -1 };
+    // Fast skip: avoid expensive 4-axis stability propagation in opening/midgame when no corners are occupied
+    let st_diff = if (occ & CORNERS_MASK) != 0 || total_discs >= 38 {
+        stable_discs(me, occ).count_ones() as i32 - stable_discs(opp, occ).count_ones() as i32
+    } else {
+        0
+    };
+
+    if let Some(nnue_cp) = patterns::evaluate_nnue(
+        me,
+        opp,
+        total_discs,
+        my_mob,
+        opp_mob,
+        pot_diff,
+        parity,
+        st_diff,
+    ) {
+        let pass_bonus = if opp_mob == 0 { 220 } else { 0 } - if my_mob == 0 { 220 } else { 0 };
+        let my_c = (my_moves & CORNERS_MASK).count_ones() as i32;
+        let opp_c = (opp_moves & CORNERS_MASK).count_ones() as i32;
+        let corner_tactic = my_c * 90 - opp_c * 85;
+        return nnue_cp + pass_bonus + corner_tactic;
+    }
+
+    evaluate_unbeatable(me, opp)
 }
 
 fn eval_single_edge_v1(me_e: u8, opp_e: u8) -> i32 {
@@ -606,7 +671,7 @@ pub fn evaluate_unbeatable(me: u64, opp: u64) -> i32 {
         + parity_score
 }
 
-const TT_BUCKETS: usize = 1 << 19; // 524,288 buckets x 2 slots = 1,048,576 entries
+const TT_BUCKETS: usize = 1 << 18; // 262,144 buckets x 2 slots = 524,288 entries per thread (fits L3 cache)
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Bound {
@@ -705,34 +770,214 @@ fn zobrist_hash(mut m: u64, mut o: u64) -> u64 {
     h
 }
 
-static TT: Mutex<Vec<TTBucket>> = Mutex::new(Vec::new());
+trait TtStore {
+    fn probe_key(&self, key: u64) -> Option<TTEntry>;
+    fn store_entry(&mut self, entry: TTEntry);
+}
+
+impl TtStore for [TTBucket] {
+    #[inline(always)]
+    fn probe_key(&self, key: u64) -> Option<TTEntry> {
+        let idx = (key as usize) & (TT_BUCKETS - 1);
+        self[idx].probe(key)
+    }
+
+    #[inline(always)]
+    fn store_entry(&mut self, entry: TTEntry) {
+        let idx = (entry.key as usize) & (TT_BUCKETS - 1);
+        self[idx].store(entry);
+    }
+}
+
+/// Lock-free XOR-tagged Atomic Transposition Table (Stockfish/Edax style) for Lazy SMP.
+/// Uses 524,288 buckets x 2 slots = 1,048,576 entries (~32 MB shared across all SMP threads).
+const SMP_TT_BUCKETS: usize = 1 << 19;
+
+struct AtomicTTSlot {
+    key_xor: AtomicU64,
+    data: AtomicU64,
+}
+
+impl AtomicTTSlot {
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            key_xor: AtomicU64::new(0),
+            data: AtomicU64::new(0),
+        }
+    }
+
+    #[inline(always)]
+    fn pack(e: TTEntry) -> u64 {
+        (e.value as u32 as u64)
+            | (((e.depth as u8) as u64) << 32)
+            | (((e.best_move as u8) as u64) << 40)
+            | ((e.bound as u64) << 48)
+    }
+
+    #[inline(always)]
+    fn unpack(key: u64, d: u64) -> Option<TTEntry> {
+        let bound = match ((d >> 48) & 0x3) as u8 {
+            1 => Bound::Exact,
+            2 => Bound::Lower,
+            3 => Bound::Upper,
+            _ => return None,
+        };
+        Some(TTEntry {
+            key,
+            value: (d as u32) as i32,
+            depth: ((d >> 32) as u8) as i8,
+            best_move: ((d >> 40) as u8) as i8,
+            bound,
+        })
+    }
+
+    #[inline(always)]
+    fn load(&self, key: u64) -> Option<TTEntry> {
+        let d = self.data.load(Ordering::Relaxed);
+        let kx = self.key_xor.load(Ordering::Relaxed);
+        if (kx ^ d) == key {
+            Self::unpack(key, d)
+        } else {
+            None
+        }
+    }
+
+    #[inline(always)]
+    fn save(&self, key: u64, d: u64) {
+        self.key_xor.store(key ^ d, Ordering::Relaxed);
+        self.data.store(d, Ordering::Relaxed);
+    }
+
+    #[inline(always)]
+    fn clear(&self) {
+        self.data.store(0, Ordering::Relaxed);
+        self.key_xor.store(0, Ordering::Relaxed);
+    }
+}
+
+struct AtomicTTBucket {
+    deep: AtomicTTSlot,
+    recent: AtomicTTSlot,
+}
+
+struct SharedTT {
+    buckets: Vec<AtomicTTBucket>,
+}
+
+impl SharedTT {
+    fn new() -> Self {
+        let mut buckets = Vec::with_capacity(SMP_TT_BUCKETS);
+        for _ in 0..SMP_TT_BUCKETS {
+            buckets.push(AtomicTTBucket {
+                deep: AtomicTTSlot::new(),
+                recent: AtomicTTSlot::new(),
+            });
+        }
+        Self { buckets }
+    }
+
+    #[inline(always)]
+    fn probe(&self, key: u64) -> Option<TTEntry> {
+        let b = &self.buckets[(key as usize) & (SMP_TT_BUCKETS - 1)];
+        b.deep.load(key).or_else(|| b.recent.load(key))
+    }
+
+    #[inline(always)]
+    fn store(&self, entry: TTEntry) {
+        let b = &self.buckets[(entry.key as usize) & (SMP_TT_BUCKETS - 1)];
+        let new_d = AtomicTTSlot::pack(entry);
+        let old_d = b.deep.data.load(Ordering::Relaxed);
+        let old_bound = (old_d >> 48) & 0x3;
+        let old_kx = b.deep.key_xor.load(Ordering::Relaxed);
+        let old_key = old_kx ^ old_d;
+        let old_depth = ((old_d >> 32) as u8) as i8;
+        if old_bound == 0 || old_key == entry.key {
+            b.deep.save(entry.key, new_d);
+        } else if entry.depth >= old_depth {
+            b.recent.save(old_key, old_d);
+            b.deep.save(entry.key, new_d);
+        } else {
+            b.recent.save(entry.key, new_d);
+        }
+    }
+
+    fn clear(&self) {
+        for b in &self.buckets {
+            b.deep.clear();
+            b.recent.clear();
+        }
+    }
+}
+
+impl TtStore for &SharedTT {
+    #[inline(always)]
+    fn probe_key(&self, key: u64) -> Option<TTEntry> {
+        SharedTT::probe(self, key)
+    }
+
+    #[inline(always)]
+    fn store_entry(&mut self, entry: TTEntry) {
+        SharedTT::store(self, entry);
+    }
+}
+
+static SHARED_TT: OnceLock<SharedTT> = OnceLock::new();
+static SMP_THREADS: AtomicI32 = AtomicI32::new(6);
+
+fn get_shared_tt() -> &'static SharedTT {
+    SHARED_TT.get_or_init(SharedTT::new)
+}
+
+#[no_mangle]
+pub extern "C" fn oe_set_smp_threads(threads: i32) {
+    SMP_THREADS.store(threads.clamp(1, 8), Ordering::Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn oe_get_smp_threads() -> i32 {
+    SMP_THREADS.load(Ordering::Relaxed)
+}
+
+thread_local! {
+    static TT: RefCell<Vec<TTBucket>> = const { RefCell::new(Vec::new()) };
+}
 
 fn with_tt<F, R>(f: F) -> R
 where
     F: FnOnce(&mut [TTBucket]) -> R,
 {
-    let mut guard = TT.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.len() != TT_BUCKETS {
-        *guard = vec![TTBucket::default(); TT_BUCKETS];
-    }
-    f(&mut guard)
+    TT.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if guard.len() != TT_BUCKETS {
+            *guard = vec![TTBucket::default(); TT_BUCKETS];
+        }
+        f(&mut guard)
+    })
 }
 
-struct SearchCtx {
+struct SearchCtx<'a> {
     deadline: Option<Instant>,
+    stop: Option<&'a AtomicBool>,
     timed_out: bool,
     nodes: i64,
     exact_empties: i32,
-    eval_v2: bool,
+    eval_mode: u8, // 0 = v1, 1 = Unbeatable v2, 2 = Omni (N-Tuple NNUE)
     use_mpc: bool,
     killers: [[i8; 2]; 64],
     history: [i32; 64],
 }
 
-impl SearchCtx {
+impl<'a> SearchCtx<'a> {
     #[inline(always)]
     fn check_time(&mut self) {
         if (self.nodes & 2047) == 0 {
+            if let Some(flag) = self.stop {
+                if flag.load(Ordering::Relaxed) {
+                    self.timed_out = true;
+                    return;
+                }
+            }
             if let Some(d) = self.deadline {
                 if Instant::now() >= d {
                     self.timed_out = true;
@@ -743,10 +988,19 @@ impl SearchCtx {
 
     #[inline(always)]
     fn eval(&self, me: u64, opp: u64) -> i32 {
-        if self.eval_v2 {
-            evaluate_unbeatable(me, opp)
-        } else {
-            evaluate_position(me, opp)
+        match self.eval_mode {
+            2 => evaluate_omni(me, opp),
+            1 => evaluate_unbeatable(me, opp),
+            _ => evaluate_position(me, opp),
+        }
+    }
+
+    #[inline(always)]
+    fn tt_salt(&self) -> u64 {
+        match self.eval_mode {
+            2 => EVAL_OMNI_SALT,
+            1 => EVAL_V2_SALT,
+            _ => 0,
         }
     }
 }
@@ -813,6 +1067,130 @@ fn order_moves(
     n
 }
 
+/// Edax-style neural move ordering for Omni at depth >= 4:
+/// probes child TT entries first and falls back to 1-ply neural evaluation `-evaluate_omni`,
+/// slashing the branching factor and adding +2..3 plies of search depth in the same time budget.
+fn order_moves_omni<T: TtStore + ?Sized>(
+    moves_mask: u64,
+    me: u64,
+    opp: u64,
+    tt_move: i32,
+    k1: i32,
+    k2: i32,
+    history: &[i32; 64],
+    tt: &T,
+    out: &mut [i32; 64],
+) -> usize {
+    let mut n = 0usize;
+    let mut scores = [0i32; 64];
+    let mut tmp = moves_mask;
+    while tmp != 0 {
+        let sq = tmp.trailing_zeros() as i32;
+        tmp &= tmp - 1;
+        out[n] = sq;
+        if sq == tt_move {
+            scores[n] = 2_000_000;
+        } else {
+            let bit = 1u64 << sq;
+            let flips = calc_flips_bit(me, opp, bit);
+            let nme = me | bit | flips;
+            let nopp = opp ^ flips;
+            let ckey = zobrist_hash(nopp, nme) ^ EVAL_OMNI_SALT;
+            let mut sc = if let Some(ce) = tt.probe_key(ckey) {
+                let v = (-ce.value).clamp(-100_000, 100_000);
+                300_000 + v * 2 + (ce.depth as i32) * 400
+            } else {
+                -evaluate_omni(nopp, nme) * 16
+            };
+            if (CORNERS_MASK & bit) != 0 {
+                sc += 18_000;
+            }
+            if sq == k1 {
+                sc += 12_000;
+            } else if sq == k2 {
+                sc += 7_000;
+            }
+            sc += (history[sq as usize] / 4).min(8_000);
+            scores[n] = sc;
+        }
+        n += 1;
+    }
+    for i in 1..n {
+        let m = out[i];
+        let sc = scores[i];
+        let mut j = i;
+        while j > 0 && scores[j - 1] < sc {
+            out[j] = out[j - 1];
+            scores[j] = scores[j - 1];
+            j -= 1;
+        }
+        out[j] = m;
+        scores[j] = sc;
+    }
+    n
+}
+
+/// Ultra-fast bitboard mobility & corner-risk move ordering for Omni at depth >= 5.
+/// Costs only ~5ns/move (no NNUE lookup) while pushing corner-blunder moves to the back
+/// and placing low-opponent-mobility tactical moves in slots 0..3 so LMR never reduces them.
+fn order_moves_fast_mob(
+    moves_mask: u64,
+    me: u64,
+    opp: u64,
+    tt_move: i32,
+    k1: i32,
+    k2: i32,
+    history: &[i32; 64],
+    out: &mut [i32; 64],
+) -> usize {
+    let mut n = 0usize;
+    let mut scores = [0i32; 64];
+    let mut tmp = moves_mask;
+    while tmp != 0 {
+        let sq = tmp.trailing_zeros() as i32;
+        tmp &= tmp - 1;
+        out[n] = sq;
+        let bit = 1u64 << sq;
+        scores[n] = if sq == tt_move {
+            600_000
+        } else if (CORNERS_MASK & bit) != 0 {
+            320_000
+        } else {
+            let flips = calc_flips_bit(me, opp, bit);
+            let nme = me | bit | flips;
+            let nopp = opp ^ flips;
+            let opp_m = legal_moves(nopp, nme);
+            let opp_mob = opp_m.count_ones() as i32;
+            let gives_corner = (opp_m & CORNERS_MASK).count_ones() as i32;
+            let mut sc = -opp_mob * 1_600 - gives_corner * 45_000 + POS_WEIGHTS[sq as usize] * 18;
+            if opp_mob == 0 {
+                sc += 90_000;
+            }
+            if sq == k1 {
+                sc += 40_000;
+            } else if sq == k2 {
+                sc += 25_000;
+            }
+            sc += (history[sq as usize] / 2).min(30_000);
+            sc
+        };
+        n += 1;
+    }
+    for i in 1..n {
+        let m = out[i];
+        let sc = scores[i];
+        let mut j = i;
+        while j > 0 && scores[j - 1] < sc {
+            out[j] = out[j - 1];
+            scores[j] = scores[j - 1];
+            j -= 1;
+        }
+        out[j] = m;
+        scores[j] = sc;
+    }
+    n
+}
+
 fn order_endgame_moves(
     moves_mask: u64,
     me: u64,
@@ -838,9 +1216,10 @@ fn order_endgame_moves(
             let nme = me | bit | flips;
             let nopp = opp ^ flips;
             let opp_mob = legal_moves(nopp, nme).count_ones() as i32;
-            // Fastest-first (fewest opponent replies) + odd-quadrant parity bonus
+            // Fastest-first (fewest opponent replies; forced pass gets top priority) + odd-quadrant parity
             let q_odd = (((empty & QUAD_MASKS[SQ_QUAD[sq as usize]]).count_ones()) & 1) as i32;
-            scores[n] = -opp_mob * 140 + q_odd * 180 + POS_WEIGHTS[sq as usize];
+            let pass_boost = if opp_mob == 0 { 60_000 } else { 0 };
+            scores[n] = pass_boost - opp_mob * 140 + q_odd * 180 + POS_WEIGHTS[sq as usize];
         }
         n += 1;
     }
@@ -932,7 +1311,7 @@ fn solve_3_empty(
     mut alpha: i32,
     beta: i32,
     passed: bool,
-    ctx: &mut SearchCtx,
+    ctx: &mut SearchCtx<'_>,
 ) -> i32 {
     ctx.nodes += 1;
     let mut best = -65;
@@ -983,7 +1362,7 @@ fn solve_4_empty(
     mut alpha: i32,
     beta: i32,
     passed: bool,
-    ctx: &mut SearchCtx,
+    ctx: &mut SearchCtx<'_>,
 ) -> i32 {
     ctx.nodes += 1;
     let mut best = -65;
@@ -1017,14 +1396,14 @@ fn solve_4_empty(
     }
 }
 
-fn solve_exact(
+fn solve_exact<T: TtStore + ?Sized>(
     me: u64,
     opp: u64,
     empties: i32,
     mut alpha: i32,
     mut beta: i32,
-    ctx: &mut SearchCtx,
-    tt: &mut [TTBucket],
+    ctx: &mut SearchCtx<'_>,
+    tt: &mut T,
 ) -> i32 {
     ctx.nodes += 1;
     ctx.check_time();
@@ -1060,12 +1439,11 @@ fn solve_exact(
     }
 
     let key = zobrist_hash(me, opp) ^ EXACT_SALT;
-    let idx = (key as usize) & (TT_BUCKETS - 1);
     let mut tt_move = -1;
     let orig_alpha = alpha;
 
     if empties >= 6 {
-        if let Some(entry) = tt[idx].probe(key) {
+        if let Some(entry) = tt.probe_key(key) {
             if (entry.depth as i32) >= empties {
                 tt_move = entry.best_move as i32;
                 match entry.bound {
@@ -1077,6 +1455,29 @@ fn solve_exact(
                 if alpha >= beta {
                     return entry.value;
                 }
+            }
+        }
+        // Sound Stability Cutoff: permanent unflippable discs strictly bound the final score.
+        let occ = me | opp;
+        if empties >= 7 && (occ & CORNERS_MASK) != 0 {
+            let opp_st = stable_discs(opp, occ).count_ones() as i32;
+            let max_possible = 64 - 2 * opp_st;
+            if max_possible <= alpha {
+                return max_possible;
+            }
+            if max_possible < beta {
+                beta = max_possible;
+            }
+            let my_st = stable_discs(me, occ).count_ones() as i32;
+            let min_possible = 2 * my_st - 64;
+            if min_possible >= beta {
+                return min_possible;
+            }
+            if min_possible > alpha {
+                alpha = min_possible;
+            }
+            if alpha >= beta {
+                return alpha;
             }
         }
     }
@@ -1095,6 +1496,33 @@ fn solve_exact(
     } else {
         order_moves(moves, me, opp, tt_move, -1, -1, &ctx.history, false, &mut ordered)
     };
+
+    // Enhanced Transposition Cutoff (ETC) at deeper exact nodes: instant cutoff if any child TT proves >= beta.
+    if empties >= 8 {
+        for i in 0..n {
+            let sq = ordered[i];
+            let bit = 1u64 << sq;
+            let flips = calc_flips_bit(me, opp, bit);
+            let nme = me | bit | flips;
+            let nopp = opp ^ flips;
+            let ckey = zobrist_hash(nopp, nme) ^ EXACT_SALT;
+            if let Some(ce) = tt.probe_key(ckey) {
+                if (ce.depth as i32) >= empties - 1 {
+                    let val = -ce.value;
+                    if (ce.bound == Bound::Exact || ce.bound == Bound::Upper) && val >= beta {
+                        tt.store_entry(TTEntry {
+                            key,
+                            value: val,
+                            depth: empties.min(127) as i8,
+                            best_move: sq as i8,
+                            bound: Bound::Lower,
+                        });
+                        return val;
+                    }
+                }
+            }
+        }
+    }
 
     let mut best = -65;
     let mut best_sq = ordered[0];
@@ -1131,7 +1559,7 @@ fn solve_exact(
         } else {
             Bound::Exact
         };
-        tt[idx].store(TTEntry {
+        tt.store_entry(TTEntry {
             key,
             value: best,
             depth: empties.min(127) as i8,
@@ -1173,15 +1601,15 @@ fn score_to_exact_beta(beta: i32) -> i32 {
     }
 }
 
-fn negamax(
+fn negamax<T: TtStore + ?Sized>(
     me: u64,
     opp: u64,
     depth: i32,
     ply: usize,
     mut alpha: i32,
     mut beta: i32,
-    ctx: &mut SearchCtx,
-    tt: &mut [TTBucket],
+    ctx: &mut SearchCtx<'_>,
+    tt: &mut T,
 ) -> i32 {
     ctx.nodes += 1;
     ctx.check_time();
@@ -1204,12 +1632,11 @@ fn negamax(
         return ctx.eval(me, opp);
     }
 
-    let key = zobrist_hash(me, opp) ^ if ctx.eval_v2 { EVAL_V2_SALT } else { 0 };
-    let idx = (key as usize) & (TT_BUCKETS - 1);
+    let key = zobrist_hash(me, opp) ^ ctx.tt_salt();
     let mut tt_move = -1;
     let orig_alpha = alpha;
 
-    if let Some(entry) = tt[idx].probe(key) {
+    if let Some(entry) = tt.probe_key(key) {
         tt_move = entry.best_move as i32;
         if (entry.depth as i32) >= depth {
             match entry.bound {
@@ -1232,15 +1659,22 @@ fn negamax(
         return -negamax(opp, me, depth, ply + 1, -beta, -alpha, ctx, tt);
     }
 
-    // Multi-ProbCut (MPC) for Unbeatable v2 at deeper midgame nodes
+    // Multi-ProbCut (MPC) for Unbeatable v2 & Omni at deeper midgame nodes
+    let mpc_min_depth = if ctx.eval_mode == 2 { 7 } else { 6 };
     if ctx.use_mpc
-        && depth >= 6
+        && depth >= mpc_min_depth
         && empties > ctx.exact_empties + 3
         && alpha.abs() < EXACT_WIN_BASE - 100_000
         && beta.abs() < EXACT_WIN_BASE - 100_000
     {
         let shallow_d = depth - 4;
-        let margin = 360 + (depth - 6) * 45;
+        let margin = if ctx.eval_mode == 2 {
+            // Omni NNUE scale: 100 cp = 1.0 exact disc.
+            // Safe ~9.0..13.0 disc margin prevents false tactical/corner pruning.
+            900 + (depth - 7) * 100
+        } else {
+            360 + (depth - 6) * 45
+        };
         let prev_mpc = ctx.use_mpc;
         ctx.use_mpc = false;
 
@@ -1278,7 +1712,11 @@ fn negamax(
     let k1 = ctx.killers[p][0] as i32;
     let k2 = ctx.killers[p][1] as i32;
     let mut ordered = [0i32; 64];
-    let n = order_moves(moves, me, opp, tt_move, k1, k2, &ctx.history, ctx.eval_v2, &mut ordered);
+    let n = if ctx.eval_mode == 2 && depth >= 5 {
+        order_moves_fast_mob(moves, me, opp, tt_move, k1, k2, &ctx.history, &mut ordered)
+    } else {
+        order_moves(moves, me, opp, tt_move, k1, k2, &ctx.history, ctx.eval_mode > 0, &mut ordered)
+    };
 
     let mut best = -INF;
     let mut best_sq = ordered[0];
@@ -1293,7 +1731,24 @@ fn negamax(
         let val = if i == 0 {
             -negamax(nopp, nme, depth - 1, ply + 1, -beta, -alpha, ctx, tt)
         } else {
-            let probe = -negamax(nopp, nme, depth - 1, ply + 1, -alpha - 1, -alpha, ctx, tt);
+            // Strictly safe LMR (max 1-ply reduction on moves i >= 5 at depth >= 6) with full re-search on fail-high.
+            let is_corner = (CORNERS_MASK & bit) != 0;
+            let reduce = if ctx.eval_mode == 2
+                && depth >= 6
+                && i >= 5
+                && !is_corner
+                && sq != k1
+                && sq != k2
+                && alpha.abs() < EXACT_WIN_BASE - 100_000
+            {
+                1
+            } else {
+                0
+            };
+            let mut probe = -negamax(nopp, nme, depth - 1 - reduce, ply + 1, -alpha - 1, -alpha, ctx, tt);
+            if reduce > 0 && !ctx.timed_out && probe > alpha {
+                probe = -negamax(nopp, nme, depth - 1, ply + 1, -alpha - 1, -alpha, ctx, tt);
+            }
             if !ctx.timed_out && probe > alpha && probe < beta {
                 -negamax(nopp, nme, depth - 1, ply + 1, -beta, -alpha, ctx, tt)
             } else {
@@ -1323,7 +1778,7 @@ fn negamax(
     } else {
         Bound::Exact
     };
-    tt[idx].store(TTEntry {
+    tt.store_entry(TTEntry {
         key,
         value: best,
         depth: depth.min(127) as i8,
@@ -1375,7 +1830,7 @@ pub extern "C" fn oe_evaluate_heuristic(black: u64, white: u64, turn: i32) -> i3
 }
 
 /// Root exact solver helper returning (best_move, best_diff) within [init_alpha, init_beta].
-fn root_solve_exact(
+fn root_solve_exact<T: TtStore + ?Sized>(
     me: u64,
     opp: u64,
     empties: i32,
@@ -1383,8 +1838,8 @@ fn root_solve_exact(
     n: usize,
     init_alpha: i32,
     beta: i32,
-    ctx: &mut SearchCtx,
-    tt: &mut [TTBucket],
+    ctx: &mut SearchCtx<'_>,
+    tt: &mut T,
 ) -> (i32, i32) {
     let mut best_sq = ordered[0];
     let mut best_diff = -65i32;
@@ -1416,6 +1871,323 @@ fn root_solve_exact(
     (best_sq, best_diff)
 }
 
+/// Lock-Free Lazy SMP Multi-Core Search for **Omni** (`level >= 10`).
+/// Spawns `smp_threads` scoped workers sharing `SHARED_TT` (1M lock-free XOR-tagged entries)
+/// for both midgame iterative deepening and deep endgame WLD/Exact solving.
+fn oe_search_omni_smp(
+    me: u64,
+    opp: u64,
+    moves: u64,
+    empty: u64,
+    empties: i32,
+    n: usize,
+    max_depth: i32,
+    exact_thr: i32,
+    wld_thr: i32,
+    effective_ms: i32,
+    smp_threads: usize,
+) -> OeSearchResult {
+    let mut res = OeSearchResult { best_move: -1, ..Default::default() };
+    let shared_tt = get_shared_tt();
+    let start_time = Instant::now();
+    let total_deadline = start_time + Duration::from_millis(effective_ms as u64);
+    let in_deep_endgame = empties <= wld_thr && empties > 14;
+    let warm_ms = ((effective_ms as i64) * 35 / 100).clamp(80, 500) as u64;
+    let warm_deadline = start_time + Duration::from_millis(warm_ms);
+    let depth_cap = if in_deep_endgame { max_depth.min(13) } else { max_depth };
+    let guaranteed_min_d = if !in_deep_endgame && effective_ms >= 800 {
+        14.min(depth_cap)
+    } else {
+        1
+    };
+    let hard_floor_deadline = start_time + Duration::from_millis((effective_ms as u64) * 3);
+    let key_root = zobrist_hash(me, opp) ^ EVAL_OMNI_SALT;
+
+    let stop_mid = AtomicBool::new(false);
+    let mid_results: Vec<(i32, i32, i32, i64)> = std::thread::scope(|s| {
+        let mut handles = Vec::with_capacity(smp_threads);
+        for tid in 0..smp_threads {
+            let stop_ref = &stop_mid;
+            handles.push(s.spawn(move || {
+                let mut tt_handle: &SharedTT = shared_tt;
+                let mut ctx = SearchCtx {
+                    deadline: Some(if in_deep_endgame { warm_deadline } else { total_deadline }),
+                    stop: Some(stop_ref),
+                    timed_out: false,
+                    nodes: 0,
+                    exact_empties: exact_thr.min(11),
+                    eval_mode: 2,
+                    use_mpc: true,
+                    killers: [[-1; 2]; 64],
+                    history: [0; 64],
+                };
+                let mut ordered = [0i32; 64];
+                order_moves_omni(moves, me, opp, -1, -1, -1, &ctx.history, &tt_handle, &mut ordered);
+                let mut best_sq = ordered[0];
+                let mut best_score = 0i32;
+                let mut comp_d = 0i32;
+
+                for d in 1..=depth_cap {
+                    // Lazy SMP helper diversity: helpers leapfrog selected depths to fill TT ahead of main
+                    if tid > 0 && d >= 4 && d < depth_cap && ((d + tid as i32) % 3 == 0) {
+                        continue;
+                    }
+                    if !in_deep_endgame {
+                        ctx.deadline = Some(if d <= guaranteed_min_d {
+                            hard_floor_deadline
+                        } else {
+                            total_deadline
+                        });
+                        if d > guaranteed_min_d && Instant::now() >= total_deadline {
+                            break;
+                        }
+                    }
+                    if stop_ref.load(Ordering::Relaxed) {
+                        break;
+                    }
+
+                    let (mut asp_alpha, mut asp_beta) = if d >= 4
+                        && best_score.abs() < EXACT_WIN_BASE - 100_000
+                    {
+                        let delta = 250 + (tid as i32) * 50;
+                        (best_score - delta, best_score + delta)
+                    } else {
+                        (-INF, INF)
+                    };
+
+                    let mut cur_best_sq = best_sq;
+                    let mut cur_best;
+                    let mut window_step = 0;
+
+                    loop {
+                        cur_best = -INF;
+                        let mut alpha = asp_alpha;
+                        let beta = asp_beta;
+
+                        let tt_move = tt_handle
+                            .probe_key(key_root)
+                            .map(|e| e.best_move as i32)
+                            .unwrap_or(best_sq);
+                        order_moves_omni(moves, me, opp, tt_move, -1, -1, &ctx.history, &tt_handle, &mut ordered);
+                        // Rotate secondary root moves slightly across helpers to explore diverse branches
+                        if tid > 0 && n > 2 {
+                            let rot = tid % (n - 1);
+                            if rot > 0 {
+                                ordered[1..n].rotate_left(rot);
+                            }
+                        }
+
+                        for i in 0..n {
+                            let sq = ordered[i];
+                            let bit = 1u64 << sq;
+                            let flips = calc_flips_bit(me, opp, bit);
+                            let nme = me | bit | flips;
+                            let nopp = opp ^ flips;
+                            let val = if i == 0 {
+                                -negamax(nopp, nme, d - 1, 1, -beta, -alpha, &mut ctx, &mut tt_handle)
+                            } else {
+                                let probe = -negamax(nopp, nme, d - 1, 1, -alpha - 1, -alpha, &mut ctx, &mut tt_handle);
+                                if !ctx.timed_out && probe > alpha && probe < beta {
+                                    -negamax(nopp, nme, d - 1, 1, -beta, -alpha, &mut ctx, &mut tt_handle)
+                                } else {
+                                    probe
+                                }
+                            };
+                            if ctx.timed_out { break; }
+                            if val > cur_best {
+                                cur_best = val;
+                                cur_best_sq = sq;
+                            }
+                            if val > alpha { alpha = val; }
+                            if alpha >= beta { break; }
+                        }
+
+                        if ctx.timed_out { break; }
+                        if cur_best <= asp_alpha && asp_alpha > -INF {
+                            window_step += 1;
+                            asp_alpha = if window_step == 1 { best_score - 600 } else { -INF };
+                            continue;
+                        }
+                        if cur_best >= asp_beta && asp_beta < INF {
+                            window_step += 1;
+                            asp_beta = if window_step == 1 { best_score + 600 } else { INF };
+                            continue;
+                        }
+                        break;
+                    }
+
+                    if ctx.timed_out { break; }
+                    best_sq = cur_best_sq;
+                    best_score = cur_best;
+                    comp_d = d;
+
+                    tt_handle.store_entry(TTEntry {
+                        key: key_root,
+                        value: best_score,
+                        depth: d.min(127) as i8,
+                        best_move: best_sq as i8,
+                        bound: Bound::Exact,
+                    });
+
+                    // If ANY thread completes guaranteed_min_d after soft deadline, stop the whole team!
+                    if !in_deep_endgame && comp_d >= guaranteed_min_d && Instant::now() >= total_deadline {
+                        stop_ref.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    if best_score.abs() >= EXACT_WIN_BASE - 100_000 {
+                        stop_ref.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+
+                if tid == 0 {
+                    stop_ref.store(true, Ordering::Relaxed);
+                }
+                (best_sq, best_score, comp_d, ctx.nodes)
+            }));
+        }
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+
+    // Pick deepest completed result across all SMP workers (preferring main thread on ties)
+    let mut final_best_sq = mid_results[0].0;
+    let mut final_best_score = mid_results[0].1;
+    let mut completed_depth = mid_results[0].2;
+    let mut total_nodes: i64 = 0;
+    for &(sq, sc, d, nd) in &mid_results {
+        total_nodes += nd;
+        if d > completed_depth {
+            final_best_sq = sq;
+            final_best_score = sc;
+            completed_depth = d;
+        }
+    }
+
+    // Parallel Stage 2 (WLD) & Stage 3 (Exact) Deep Endgame on shared lock-free TT
+    if in_deep_endgame && Instant::now() < total_deadline {
+        let stop_wld = AtomicBool::new(false);
+        let wld_results: Vec<(bool, i32, i32, i64)> = std::thread::scope(|s| {
+            let mut handles = Vec::with_capacity(smp_threads);
+            for tid in 0..smp_threads {
+                let stop_ref = &stop_wld;
+                handles.push(s.spawn(move || {
+                    let mut tt_handle: &SharedTT = shared_tt;
+                    let mut ctx = SearchCtx {
+                        deadline: Some(total_deadline),
+                        stop: Some(stop_ref),
+                        timed_out: false,
+                        nodes: 0,
+                        exact_empties: exact_thr.min(12),
+                        eval_mode: 2,
+                        use_mpc: true,
+                        killers: [[-1; 2]; 64],
+                        history: [0; 64],
+                    };
+                    let mut ordered = [0i32; 64];
+                    order_endgame_moves(moves, me, opp, empty, final_best_sq, &mut ordered);
+                    if tid > 0 && n > 2 {
+                        let rot = tid % (n - 1);
+                        if rot > 0 {
+                            ordered[1..n].rotate_left(rot);
+                        }
+                    }
+                    let wld_res = root_solve_exact(me, opp, empties, &ordered, n, -1, 1, &mut ctx, &mut tt_handle);
+                    let ok = !ctx.timed_out;
+                    if ok {
+                        stop_ref.store(true, Ordering::Relaxed);
+                    }
+                    (ok, wld_res.0, wld_res.1, ctx.nodes)
+                }));
+            }
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+
+        let mut wld_solved: Option<(i32, i32)> = None;
+        for &(ok, sq, val, nd) in &wld_results {
+            total_nodes += nd;
+            if ok && wld_solved.is_none() {
+                wld_solved = Some((sq, val));
+            }
+        }
+
+        if let Some((w_sq, w_val)) = wld_solved {
+            final_best_sq = w_sq;
+            final_best_score = if w_val == 0 { 0 } else { exact_to_score(w_val) };
+            completed_depth = empties;
+
+            if empties <= exact_thr && Instant::now() < total_deadline {
+                let (ex_lo, ex_hi) = if w_val > 0 {
+                    (0, 65)
+                } else if w_val < 0 {
+                    (-65, 0)
+                } else {
+                    (-65, 65)
+                };
+                let stop_ex = AtomicBool::new(false);
+                let ex_results: Vec<(bool, i32, i32, i64)> = std::thread::scope(|s| {
+                    let mut handles = Vec::with_capacity(smp_threads);
+                    for tid in 0..smp_threads {
+                        let stop_ref = &stop_ex;
+                        handles.push(s.spawn(move || {
+                            let mut tt_handle: &SharedTT = shared_tt;
+                            let mut ctx = SearchCtx {
+                                deadline: Some(total_deadline),
+                                stop: Some(stop_ref),
+                                timed_out: false,
+                                nodes: 0,
+                                exact_empties: exact_thr.min(12),
+                                eval_mode: 2,
+                                use_mpc: true,
+                                killers: [[-1; 2]; 64],
+                                history: [0; 64],
+                            };
+                            let mut ordered = [0i32; 64];
+                            order_endgame_moves(moves, me, opp, empty, final_best_sq, &mut ordered);
+                            if tid > 0 && n > 2 {
+                                let rot = tid % (n - 1);
+                                if rot > 0 {
+                                    ordered[1..n].rotate_left(rot);
+                                }
+                            }
+                            let ex_res = root_solve_exact(me, opp, empties, &ordered, n, ex_lo, ex_hi, &mut ctx, &mut tt_handle);
+                            let ok = !ctx.timed_out;
+                            if ok {
+                                stop_ref.store(true, Ordering::Relaxed);
+                            }
+                            (ok, ex_res.0, ex_res.1, ctx.nodes)
+                        }));
+                    }
+                    handles.into_iter().map(|h| h.join().unwrap()).collect()
+                });
+
+                for &(ok, sq, diff, nd) in &ex_results {
+                    total_nodes += nd;
+                    if ok && res.is_exact == 0 {
+                        final_best_sq = sq;
+                        res.exact_diff = diff;
+                        res.is_exact = 1;
+                        final_best_score = exact_to_score(diff);
+                    }
+                }
+            }
+        }
+    }
+
+    res.best_move = final_best_sq;
+    res.score_cp = final_best_score;
+    res.depth_reached = completed_depth.max(1);
+    res.nodes_searched = total_nodes;
+    if res.is_exact == 0 && final_best_score.abs() >= EXACT_WIN_BASE {
+        res.is_exact = 1;
+        res.exact_diff = if final_best_score > 0 {
+            (final_best_score - EXACT_WIN_BASE) / 1000
+        } else {
+            (final_best_score + EXACT_WIN_BASE) / 1000
+        };
+    }
+    res
+}
+
 #[no_mangle]
 pub extern "C" fn oe_search(
     black: u64,
@@ -1428,7 +2200,13 @@ pub extern "C" fn oe_search(
     let (me, opp) = if turn == 0 { (black, white) } else { (white, black) };
     let moves = legal_moves(me, opp);
     if moves == 0 {
-        res.score_cp = if level >= 9 { evaluate_unbeatable(me, opp) } else { evaluate_position(me, opp) };
+        res.score_cp = if level >= 10 {
+            evaluate_omni(me, opp)
+        } else if level >= 9 {
+            evaluate_unbeatable(me, opp)
+        } else {
+            evaluate_position(me, opp)
+        };
         return res;
     }
 
@@ -1440,7 +2218,9 @@ pub extern "C" fn oe_search(
             let bit = 1u64 << only_sq;
             let flips = calc_flips_bit(me, opp, bit);
             res.best_move = only_sq;
-            res.score_cp = if level >= 9 {
+            res.score_cp = if level >= 10 {
+                -evaluate_omni(opp ^ flips, me | bit | flips)
+            } else if level >= 9 {
                 -evaluate_unbeatable(opp ^ flips, me | bit | flips)
             } else {
                 -evaluate_position(opp ^ flips, me | bit | flips)
@@ -1478,28 +2258,39 @@ pub extern "C" fn oe_search(
         return res;
     }
 
-    // (max_depth, exact_thr, wld_thr, default_ms, eval_v2, use_mpc)
-    let (max_depth, exact_thr, wld_thr, default_ms, eval_v2, use_mpc) = match level {
-        2 => (1, 0, 0, 200, false, false),
-        3 => (2, 0, 0, 200, false, false),
-        4 => (4, 6, 6, 300, false, false),
-        5 => (6, 10, 10, 400, false, false),
-        6 => (9, 14, 14, 600, false, false),
-        7 => (12, 16, 16, 1000, false, false),
-        8 => (14, 18, 18, 1400, false, false), // Unbeatable v1
-        _ => (18, 20, 24, 1500, true, true),   // Unbeatable v2
+    // (max_depth, exact_thr, wld_thr, default_ms, eval_mode, use_mpc)
+    let (max_depth, exact_thr, wld_thr, default_ms, eval_mode, use_mpc) = match level {
+        2 => (1, 0, 0, 200, 0u8, false),
+        3 => (2, 0, 0, 200, 0u8, false),
+        4 => (4, 6, 6, 300, 0u8, false),
+        5 => (6, 10, 10, 400, 0u8, false),
+        6 => (9, 14, 14, 600, 0u8, false),
+        7 => (12, 16, 16, 1000, 0u8, false),
+        8 => (14, 18, 18, 1400, 0u8, false),  // Unbeatable v1
+        9 => (18, 20, 24, 1500, 1u8, true),   // Unbeatable v2
+        _ => (20, 22, 24, 1800, 2u8, true),   // Omni (12-stage 11-Pat Neural + LMR + Stability/ETC)
     };
 
     let effective_ms = if max_time_ms > 0 { max_time_ms } else { default_ms };
+
+    // Use Lock-Free Lazy SMP Multi-Core Search for Omni (level >= 10) when smp_threads > 1!
+    let smp_n = SMP_THREADS.load(Ordering::Relaxed) as usize;
+    if eval_mode == 2 && smp_n > 1 && effective_ms >= 200 && empties > 14 {
+        return oe_search_omni_smp(
+            me, opp, moves, empty, empties, n, max_depth, exact_thr, wld_thr, effective_ms, smp_n,
+        );
+    }
+
     let start_time = Instant::now();
     let total_deadline = start_time + Duration::from_millis(effective_ms as u64);
 
     let mut ctx = SearchCtx {
         deadline: Some(total_deadline),
+        stop: None,
         timed_out: false,
         nodes: 0,
         exact_empties: exact_thr.min(12),
-        eval_v2,
+        eval_mode,
         use_mpc,
         killers: [[-1; 2]; 64],
         history: [0; 64],
@@ -1525,10 +2316,14 @@ pub extern "C" fn oe_search(
         ctx.deadline = Some(Instant::now() + Duration::from_millis((effective_ms / 2).max(150) as u64));
     }
 
-    // For deep endgame (15..=wld_thr empties), reserve 75% of time for WLD + Exact solve
+    // For deep endgame (15..=wld_thr empties), reserve majority of time for WLD + Exact solve
     let in_deep_endgame = empties <= wld_thr && empties > 14;
     if in_deep_endgame {
-        let warm_ms = ((effective_ms as i64) * 25 / 100).clamp(60, 350) as u64;
+        let warm_ms = if eval_mode == 2 {
+            ((effective_ms as i64) * 35 / 100).clamp(80, 500) as u64
+        } else {
+            ((effective_ms as i64) * 25 / 100).clamp(60, 350) as u64
+        };
         ctx.deadline = Some(start_time + Duration::from_millis(warm_ms));
         ctx.exact_empties = 11;
     } else {
@@ -1539,18 +2334,39 @@ pub extern "C" fn oe_search(
         let mut final_best_sq = ordered[0];
         let mut final_best_score = 0i32;
         let mut completed_depth = 0i32;
-        let key_root = zobrist_hash(me, opp) ^ if ctx.eval_v2 { EVAL_V2_SALT } else { 0 };
+        let key_root = zobrist_hash(me, opp) ^ ctx.tt_salt();
         let idx_root = (key_root as usize) & (TT_BUCKETS - 1);
 
-        let depth_cap = if in_deep_endgame { max_depth.min(10) } else { max_depth };
+        let depth_cap = if in_deep_endgame {
+            max_depth.min(if ctx.eval_mode == 2 { 13 } else { 10 })
+        } else {
+            max_depth
+        };
+        let guaranteed_min_d = if ctx.eval_mode == 2 && !in_deep_endgame && effective_ms >= 800 {
+            14.min(depth_cap)
+        } else {
+            1
+        };
+        let hard_floor_deadline = start_time + Duration::from_millis((effective_ms as u64) * 3);
 
         for d in 1..=depth_cap {
-            // Aspiration window for Unbeatable v2 at depth >= 4
-            let (mut asp_alpha, mut asp_beta) = if ctx.eval_v2
+            if !in_deep_endgame {
+                ctx.deadline = Some(if d <= guaranteed_min_d {
+                    hard_floor_deadline
+                } else {
+                    total_deadline
+                });
+                if d > guaranteed_min_d && Instant::now() >= total_deadline {
+                    break;
+                }
+            }
+            // Aspiration window for Unbeatable v2 & Omni at depth >= 4
+            let (mut asp_alpha, mut asp_beta) = if ctx.eval_mode > 0
                 && d >= 4
                 && final_best_score.abs() < EXACT_WIN_BASE - 100_000
             {
-                (final_best_score - 150, final_best_score + 150)
+                let delta = if ctx.eval_mode == 2 { 250 } else { 150 };
+                (final_best_score - delta, final_best_score + delta)
             } else {
                 (-INF, INF)
             };
@@ -1568,7 +2384,11 @@ pub extern "C" fn oe_search(
                     .probe(key_root)
                     .map(|e| e.best_move as i32)
                     .unwrap_or(final_best_sq);
-                order_moves(moves, me, opp, tt_move, -1, -1, &ctx.history, ctx.eval_v2, &mut ordered);
+                if ctx.eval_mode == 2 {
+                    order_moves_omni(moves, me, opp, tt_move, -1, -1, &ctx.history, tt, &mut ordered);
+                } else {
+                    order_moves(moves, me, opp, tt_move, -1, -1, &ctx.history, ctx.eval_mode > 0, &mut ordered);
+                }
 
                 for i in 0..n {
                     let sq = ordered[i];
@@ -1715,10 +2535,11 @@ pub unsafe extern "C" fn oe_analyze_moves(
 
     let mut ctx = SearchCtx {
         deadline: Some(Instant::now() + Duration::from_millis(500)),
+        stop: None,
         timed_out: false,
         nodes: 0,
         exact_empties: 10,
-        eval_v2: true,
+        eval_mode: 1,
         use_mpc: false,
         killers: [[-1; 2]; 64],
         history: [0; 64],
@@ -1817,6 +2638,9 @@ pub unsafe extern "C" fn oe_generate_xot(
 #[no_mangle]
 pub extern "C" fn oe_clear_tt() {
     with_tt(|tt| tt.fill(TTBucket::default()));
+    if let Some(st) = SHARED_TT.get() {
+        st.clear();
+    }
 }
 
 #[cfg(test)]
@@ -1935,10 +2759,11 @@ mod tests {
                     let expected = ref_exact_minimax(me, opp, false);
                     let mut ctx = SearchCtx {
                         deadline: None,
+                        stop: None,
                         timed_out: false,
                         nodes: 0,
                         exact_empties: 10,
-                        eval_v2: true,
+                        eval_mode: 1,
                         use_mpc: false,
                         killers: [[-1; 2]; 64],
                         history: [0; 64],

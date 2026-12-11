@@ -14,7 +14,7 @@ class GameScreen extends StatefulWidget {
     required this.engine,
     required this.mode,
     required this.format,
-    this.cpuLevel = 5,
+    this.cpuLevel = 7,
     this.humanColor = PlayerColor.black,
     this.timeControl = const TimeControl(),
     this.initialOnlineState,
@@ -61,7 +61,7 @@ class _GameScreenState extends State<GameScreen> {
   String? _passBanner;
   bool _showHeatmap = false;
   bool _showEvalBar = true;
-  bool _v2AssistEnabled = true;
+  bool _omniAssistEnabled = true;
   int? _assistMoveSq;
   int _evalBlackCp = 0;
   int? _bestHintSq;
@@ -148,7 +148,7 @@ class _GameScreenState extends State<GameScreen> {
     _updateEval();
     _startClock();
     _maybeTriggerCpu();
-    _maybeComputeV2Assist();
+    _maybeComputeOmniAssist();
   }
 
   void _startClock() {
@@ -235,7 +235,7 @@ class _GameScreenState extends State<GameScreen> {
     if (triggerCpu) {
       _maybeTriggerCpu();
     }
-    _maybeComputeV2Assist();
+    _maybeComputeOmniAssist();
   }
 
   void _undoMove() {
@@ -301,8 +301,8 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  Future<void> _maybeComputeV2Assist() async {
-    if (!_v2AssistEnabled ||
+  Future<void> _maybeComputeOmniAssist() async {
+    if (!_omniAssistEnabled ||
         _finished ||
         _holdingPass ||
         _cpuThinking ||
@@ -330,7 +330,7 @@ class _GameScreenState extends State<GameScreen> {
       turn: t,
     ));
 
-    if (!mounted || _finished || gen != _matchGeneration || !_v2AssistEnabled) {
+    if (!mounted || _finished || gen != _matchGeneration || !_omniAssistEnabled) {
       return;
     }
     if (b != _black || w != _white || t != _turn) return;
@@ -346,8 +346,8 @@ class _GameScreenState extends State<GameScreen> {
     ({BigInt black, BigInt white, PlayerColor turn}) args,
   ) {
     final e = createOthelloEngine();
-    // Always powered by Unbeatable v2 (level 9)
-    return e.search(args.black, args.white, args.turn, 9, maxTimeMs: 450);
+    // Always powered by Omni (level 10)
+    return e.search(args.black, args.white, args.turn, 10, maxTimeMs: 650);
   }
 
   static EngineSearchResult _runSearchIsolate(
@@ -355,12 +355,12 @@ class _GameScreenState extends State<GameScreen> {
   ) {
     final e = createOthelloEngine();
     return e.search(
-    args.black,
-    args.white,
-    args.turn,
-    args.level,
-    maxTimeMs: args.level >= 9 ? 1500 : (args.level == 8 ? 1400 : 1200),
-  );
+      args.black,
+      args.white,
+      args.turn,
+      args.level,
+      maxTimeMs: args.level >= 10 ? 1800 : (args.level == 9 ? 1500 : (args.level == 8 ? 1400 : 1200)),
+    );
   }
 
   void _applySquare(int sq, {int? engineEval}) {
@@ -452,11 +452,11 @@ class _GameScreenState extends State<GameScreen> {
             _passBanner = null;
           });
           _maybeTriggerCpu();
-          _maybeComputeV2Assist();
+          _maybeComputeOmniAssist();
         });
       } else {
         _maybeTriggerCpu();
-        _maybeComputeV2Assist();
+        _maybeComputeOmniAssist();
       }
     }
   }
@@ -515,22 +515,22 @@ class _GameScreenState extends State<GameScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Unbeatable v2 AI Assistant (Red)',
+            tooltip: 'Omni AI Assistant (Red)',
             icon: Icon(
-              _v2AssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
-              color: _v2AssistEnabled ? Colors.redAccent : null,
+              _omniAssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
+              color: _omniAssistEnabled ? Colors.redAccent : null,
             ),
             onPressed: _finished || widget.mode == MatchMode.online
                 ? null
                 : () {
                     setState(() {
-                      _v2AssistEnabled = !_v2AssistEnabled;
-                      if (!_v2AssistEnabled) {
+                      _omniAssistEnabled = !_omniAssistEnabled;
+                      if (!_omniAssistEnabled) {
                         _assistMoveSq = null;
                       }
                     });
-                    if (_v2AssistEnabled) {
-                      _maybeComputeV2Assist();
+                    if (_omniAssistEnabled) {
+                      _maybeComputeOmniAssist();
                     }
                   },
           ),
@@ -595,7 +595,7 @@ class _GameScreenState extends State<GameScreen> {
                     moveScores: _moveScores,
                     showHeatmap: _showHeatmap,
                     bestMoveHint: _bestHintSq,
-                    assistMoveSq: (_reviewIndex == null && _v2AssistEnabled && _isHumanTurn)
+                    assistMoveSq: (_reviewIndex == null && _omniAssistEnabled && _isHumanTurn)
                         ? _assistMoveSq
                         : null,
                     interactive: _isHumanTurn,
@@ -670,24 +670,24 @@ class _GameScreenState extends State<GameScreen> {
                       if (widget.mode != MatchMode.online && !_finished)
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: _v2AssistEnabled ? Colors.redAccent : null,
-                            side: _v2AssistEnabled
+                            foregroundColor: _omniAssistEnabled ? Colors.redAccent : null,
+                            side: _omniAssistEnabled
                                 ? const BorderSide(color: Colors.redAccent)
                                 : null,
                           ),
                           onPressed: () {
                             setState(() {
-                              _v2AssistEnabled = !_v2AssistEnabled;
-                              if (!_v2AssistEnabled) {
+                              _omniAssistEnabled = !_omniAssistEnabled;
+                              if (!_omniAssistEnabled) {
                                 _assistMoveSq = null;
                               }
                             });
-                            if (_v2AssistEnabled) {
-                              _maybeComputeV2Assist();
+                            if (_omniAssistEnabled) {
+                              _maybeComputeOmniAssist();
                             }
                           },
                           icon: Icon(
-                            _v2AssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
+                            _omniAssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
                             size: 18,
                           ),
                           label: const Text('Assistant'),

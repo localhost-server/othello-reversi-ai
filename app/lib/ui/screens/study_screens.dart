@@ -162,7 +162,7 @@ class _LessonRunnerScreenState extends State<LessonRunnerScreen> {
         _aiDelayTimer?.cancel();
         _aiDelayTimer = Timer(widget.aiReplyDelay, () {
           if (!mounted) return;
-          final res = widget.engine.search(_black, _white, oppColor, 9, maxTimeMs: 300);
+          final res = widget.engine.search(_black, _white, oppColor, 10, maxTimeMs: 350);
           if (!mounted) return;
           setState(() {
             _aiWaiting = false;
@@ -644,7 +644,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
       _aiDelayTimer?.cancel();
       _aiDelayTimer = Timer(widget.aiReplyDelay, () {
         if (!mounted || _finished || _turn == _solverColor) return;
-        final res = widget.engine.search(_black, _white, _turn, 9, maxTimeMs: 400);
+        final res = widget.engine.search(_black, _white, _turn, 10, maxTimeMs: 400);
         if (!mounted || _finished) return;
         setState(() {
           _aiThinking = false;

@@ -26,3 +26,11 @@ __pycache__/
 .env
 *.jks
 *.keystore
+
+# Local Omni training weight backups & temporary benchmark runs
+rust_engine/pattern_weights_gen*.bin
+omni_*.json
+tournament_omni_*.json
+adv_12_losses_replay.json
+replay_adv_12_losses.py
+run_omni_*.py

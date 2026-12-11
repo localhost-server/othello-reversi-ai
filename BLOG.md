@@ -1,22 +1,22 @@
 # Building a Grandmaster-Class Othello Reversi AI App — Entirely on an Android Smartphone
 
-> **How we engineered a 7.9 MB ad-free Flutter + Rust bitboard Android app, a 1,600-game AI tournament pipeline, and 4,900 mathematically verified endgame puzzles—all compiled natively on a OnePlus 13.**
+> **How we engineered a 9.0 MB ad-free Flutter + pure-Rust neural bitboard Android app, trained a 2-million-weight 12-stage Edax-pattern engine (`Omni`) with 6-Core Lock-Free Lazy SMP, ran 2,500+ automated tournament games, and generated 4,900 mathematically verified endgame puzzles—all compiled natively on a OnePlus 13.**
 
-Most mobile apps are built on MacBooks or Linux workstations. We built **Othello Reversi AI** ([github.com/localhost-server/othello-reversi-ai](https://github.com/localhost-server/othello-reversi-ai)) **directly on an Android smartphone**—a OnePlus 13 (Snapdragon 8 Elite `SM8750`, 8 ARM64 cores) running Ubuntu 24.04 ARM64—from the first line of Rust bitboard code all the way to a **7.9 MB** R8-minified, AOT-compiled ARM64 Android Release APK running on Vulkan Impeller.
+Most mobile apps and neural game engines are trained on cloud GPUs and compiled on desktop workstations. We built **Othello Reversi AI** ([github.com/localhost-server/othello-reversi-ai](https://github.com/localhost-server/othello-reversi-ai)) **directly on an Android smartphone**—a OnePlus 13 (Snapdragon 8 Elite `SM8750`, 8 ARM64 cores) running Ubuntu 24.04 ARM64—from the first line of Rust bitboard code all the way to a **9.0 MB** R8-minified, AOT-compiled ARM64 Android Release APK running on Vulkan Impeller.
 
-Here is the complete engineering story: the architecture, the breakthroughs that turned our Rust engine into **Unbeatable v2**, the empirical discoveries from 1,600+ simulated matches, and how we solved ARM64-on-Android release compilation to shrink the APK by **97%**.
+Here is the complete engineering story: from our first handcrafted `Unbeatable v1` and `Unbeatable v2` engines to building, debugging, benchmarking, and shipping **Omni**—a 100% pure-Rust neural pattern engine that crushes `Unbeatable v2` **88W–10L–2D (89.0%, ~+360 Elo)** and now powers both Level 7 and the Red AI Assistant across the entire app.
 
 ---
 
-## 1. The Architecture: Flutter UI + Native Rust Bitboard FFI
+## 1. The Architecture: Flutter UI + Native Rust Neural Bitboard FFI
 
-Instead of shipping slow interpreted game logic or bloating the app with heavy third-party plugins, we split the system into two clean layers:
+Instead of shipping slow interpreted game logic, Python runtimes, or heavy third-party plugins, we split the app into two lean native layers:
 
 ```mermaid
 flowchart LR
-    UI["Flutter UI (Vulkan Impeller)\nEdge-to-Edge Board • Portrait Lock\nRed v2 Assistant • 4,900 Puzzles"]
-    FFI["dart:ffi Bridge\nZero-Copy C ABI (7 oe_* exports)"]
-    RUST["Rust Bitboard Engine (cdylib)\nlibothello_engine.so (16KB aligned)\nMPC + PVS + 20-Empty Exact / 24-WLD"]
+    UI["Flutter UI (Vulkan Impeller)\nEdge-to-Edge Board • Portrait Lock\n7 AI Levels • Red Omni Assistant • 4,900 Puzzles"]
+    FFI["dart:ffi Bridge\nZero-Copy C ABI (oe_* exports)"]
+    RUST["Rust Bitboard & Neural Engine (cdylib)\nlibothello_engine.so (16KB aligned)\nOmni: 11 Edax Patterns x 12 Stages (2.0M i16)\n6-Core Lock-Free Lazy SMP • 22-Exact / 24-WLD"]
     KOTLIN["Kotlin MainActivity\n25-line MethodChannel\nAndroid SharedPreferences"]
 
     UI <--> FFI
@@ -24,99 +24,137 @@ flowchart LR
     UI <--> KOTLIN
 ```
 
-- **Zero ads, zero trackers, zero unnecessary native SDKs:** Even `shared_preferences` pulled in CMake/JNI overhead, so we replaced it with a clean 25-line Kotlin `MethodChannel` in `MainActivity.kt` for instant persistent puzzle progress.
-- **16KB Android Page Alignment:** Modern Android ARM64 devices require 16KB ELF `LOAD` alignment for native shared libraries. We configured `.cargo/config.toml` with `-Wl,-z,max-page-size=16384` and verified every build with `readelf -lW`.
+- **Zero ads, zero trackers, zero Python/PyTorch/TF runtime:** Both neural training (`train_patterns.rs`) and mobile inference (`patterns.rs`) run in **100% pure Rust** with zero external ML frameworks.
+- **Zero CMake plugin bloat:** Replaced `shared_preferences` with a clean 25-line Kotlin `MethodChannel` in `MainActivity.kt` for instant persistent puzzle progress.
+- **16KB Android Page Alignment:** Configured `.cargo/config.toml` with `-Wl,-z,max-page-size=16384` and verified every `LOAD` segment with `readelf -lW`.
 
 ---
 
-## 2. Engineering the Rust AI Engine: From `Unbeatable v1` to `Unbeatable v2`
+## 2. Phase 1: Handcrafted Bitboards — `Unbeatable v1` → `Unbeatable v2`
 
-Our first engine (**Unbeatable v1**) already used 64-bit bitboards, Principal Variation Search (PVS), a Zobrist transposition table, and an 18-empty exact endgame solver. In a **1,000-game Round-Robin tournament** across all 5 difficulty tiers on 8 cores, v1 took #1 overall (`278W–109L–13D`, 71.1%)—but it still dropped 12 games to *Club* and 41 games to *Grandmaster*.
+Our first engine (**Unbeatable v1**) already used 64-bit bitboards, Principal Variation Search (PVS), a Zobrist transposition table, and an 18-empty exact endgame solver. In a **1,000-game Round-Robin tournament** across all 5 difficulty tiers on 8 cores, v1 took #1 overall (`278W–109L–13D`, 71.1%)—but still dropped 12 games to *Club* and 41 games to *Grandmaster*.
 
-We preserved the exact `v1` binary as a baseline (`libothello_engine_v1_baseline.so`) and engineered **Unbeatable v2** from the ground up for strict head-to-head A/B testing:
+We preserved v1 intact as a baseline and engineered **Unbeatable v2**:
+1. **Branchless Bitboard Flips (Dumb7Fill):** Replaced directional `while`-loops in `calc_flips` with unrolled 6-shift branchless bitboard operations—verified 100% bit-exact across 200 games.
+2. **Exact 4-Axis Stability & Fixed Potential Mobility:** Fixed a subtle potential-mobility mask bug and upgraded `stable_discs` to compute full rows, columns, and both diagonals so interior stability strictly requires all 4 axes.
+3. **Handcrafted Grandmaster Evaluation:** Corner-ownership-aware 3×3 & Edge+2X heuristics, safe mobility vs poisoned C/X-square access, and 4-quadrant local + global parity with 3-phase interpolation.
+4. **2-Stage WLD → Exact Endgame Solver (`24-WLD / 20-Exact`):** Added unrolled `solve_1_empty`..`solve_4_empty` leaves, tightened midgame-to-endgame alpha-beta windows, and 2-stage zero-window WLD proofs.
+5. **Multi-ProbCut (MPC) + Aspiration Windows + 2-Way Depth-Preferred TT.**
 
-### Key Breakthroughs in `Unbeatable v2`
-1. **Branchless Bitboard Flips (Dumb7Fill):** Replaced directional `while`-loops in `calc_flips` with unrolled 6-shift branchless bitboard operations—verifying 100% bit-exact agreement across 200 simulated games.
-2. **Exact 4-Axis Stability & Fixed Potential Mobility:**
-   - Fixed a subtle bug where potential mobility masked against an already-occupied bitboard (`& empty == 0`).
-   - Upgraded `stable_discs` to compute full rows, columns, main diagonals, and anti-diagonals so edge stability propagates only along the edge's own axis and interior discs require all 4 axes—mathematically guaranteeing zero false stability.
-3. **Grandmaster Positional Evaluation (`evaluate_unbeatable`):**
-   - **Corner-Ownership-Aware 3×3 & Edge+2X Patterns:** Penalizes X-squares (`-320`) and unprotected C-squares (`-165`) when corners are empty, detects 5-disc unbalanced wing traps (`-130`) and Stoner wedges, and flips C/X-squares into bonuses once you own the corner.
-   - **Safe Mobility & Immediate Corner Access:** Distinguishes safe legal moves from poisoned C/X-square moves that hand away corners.
-   - **4-Quadrant Local Parity + Global Parity** with smooth 3-phase linear interpolation from Opening (negative disc weight for maximum mobility) to Late-Midgame (dominant stability & parity).
-4. **Blazing-Fast Endgame Solver (`20-empty Exact / 24-empty WLD`):**
-   - Added specialized unrolled **`solve_1_empty`**, **`solve_2_empty`**, **`solve_3_empty`**, and **`solve_4_empty`** leaves with zero recursion/TT overhead (verified bit-exact against brute-force minimax).
-   - Fixed midgame-to-endgame alpha-beta window conversion so `negamax` passes tightened exact disc bounds instead of full `[-65, +65]` windows.
-   - Added a **2-Stage WLD → Exact Solver**: first proves Win/Loss/Draw on a `[-1, +1]` zero-window up to **24 empties**, then bisects the exact disc margin up to **20 empties**.
-5. **Multi-ProbCut (MPC) + Aspiration Windows + 2-Way Depth-Preferred TT:**
-   - Selective shallow cutoffs at `depth >= 6` + root aspiration windows + History Heuristic + a 2-slot bucket TT (depth-preferred + always-replace, salted per eval mode to prevent cross-pollution).
+Across **500 balanced XOT games**, `Unbeatable v2` jumped to **`408W – 78L – 14D` (`83.0%`, `+16.96` avg)**, beating `v1` `72W–24L–4D` (`74.0%`) on 2.5× less time (`800ms` vs `2,000ms`), and drew its 100-game mirror match (`47W–46L–7D`, standard start `33–31`).
 
 ---
 
-## 3. Proving Strength: 500-Game Championship & 100-Game Mirror Benchmarks
+## 3. Phase 2: Building `Omni` — A 100% Pure-Rust Edax Neural Pattern Engine
 
-Rather than guessing whether v2 was stronger, we ran **500 head-to-head games** across all 8 CPU cores (`50 balanced 6-ply XOT openings × 2 color swaps = 100 games per opponent`):
+Even at `83.0%`, `Unbeatable v2`'s handcrafted evaluation hit a ceiling: it still dropped `12` games to *Advanced*, `20` to *Master*, and `20` to *Grandmaster*. Hand-tuning hundreds of interacting edge, diagonal, and corner traps doesn't scale—world-class Othello engines like Edax and Logistello learn exact disc-difference weights across millions of board configurations.
 
-| Opponent | **Unbeatable v2** (New) | **Unbeatable v1** (Old) | Improvement |
+So we built **Omni** (`level = 10`, Level 7) in **100% pure Rust**, keeping `Unbeatable v1` (`Lv.5`) and `Unbeatable v2` (`Lv.6`) completely untouched so every improvement could be measured head-to-head:
+
+### Neural Architecture (`rust_engine/src/patterns.rs`)
+- **11 Edax Pattern Families (46 symmetric board instances + 6 global scalars):**
+  - `Corner 3×3` (4 rotations), `Edge+2X` (4 sides), `Row 2`, `Row 3`, `Row 4` (4 orientations each), `Diag 8` (2), `Diag 7` (4), `Diag 6` (4), **`Corner 2×5`** (8 orientations), **`Diag 5`** (4), and **`Diag 4`** (4).
+  - Global scalars: legal mobility delta, potential mobility delta, stable-disc delta, corner ownership delta, disc parity, and bias.
+- **12 Fine 4-Ply Game Stages:** Separate learned weight tables every 4 plies across the entire game—totaling **`2,007,252` `i16` weights (`4.01 MB` raw, embedded directly into `libothello_engine.so` and compressed to ~`1.1 MB` inside the APK)**.
+- **Branchless Speed Engineering:**
+  - Replaced branchy ternary bit indexing with branchless arithmetic (`2 - (mb << 1) - ob`).
+  - Added an `O(1)` **`POW3_LUT[256]`** lookup table for horizontal row extraction (`Row 2/3/4` and top/bottom `Edge+2X`).
+  - Fast-skipped expensive `stable_discs` computation when all 4 corners are empty (`<38` discs in leaf eval).
+  - Cut midgame median move latency by **44%** (`3,860ms → 2,672ms`).
+
+### Search & Parallelism Engineering (`rust_engine/src/lib.rs`)
+- **6-Core Lock-Free XOR-Tagged Atomic Lazy SMP (`SharedTT`):**
+  - `1 << 19` buckets (`1,048,576` slots) using lock-free `AtomicU64` XOR-key verification (`key ^ data`), zero mutexes, and deterministic thread diversity (`depth` / move-ordering offsets) across **6 worker threads** on Snapdragon 8 Elite.
+  - Parallelizes **both** midgame iterative deepening and deep endgame WLD/Exact proofs—verified at **5.3×–5.6×** real node throughput (`424M–473M nodes/game`, `avg_d = 14.20–14.87`, `0` timeouts).
+- **Sound Stability Cutoff + Enhanced Transposition Cutoff (ETC)** + pass-priority boost inside `solve_exact` (`24-empty WLD / 22-empty Exact`).
+- **Bitboard Fast-Mobility Move Ordering (`order_moves_fast_mob`)** (~5ns/move at `depth >= 5`) + **Safe Late Move Reductions (`reduce <= 1`, `i >= 5 && depth >= 6`)**.
+- **Thermal-Proof Depth Floor:** `guaranteed_min_d = 14` with a snappy `1,800ms` base time and `5.4s` (`3×`) hard floor deadline for `vs Omni`, and a responsive `650ms` budget for the Red AI Assistant.
+
+---
+
+## 4. How We Evaluated, Debugged, and Iteratively Improved `Omni`
+
+We didn't ship the first neural checkpoint—we ran thousands of native Rust benchmark games, inspected lost games move-by-move, and measured every hypothesis empirically.
+
+### Validation MAE Progression (Pure-Rust Trainer `train_patterns.rs`)
+| Iteration | Training Pipeline & Architecture | Validation MAE (discs) |
+| :--- | :--- | :---: |
+| **Gen-1** | 4 stages, 8 patterns, initial self-play | `16.27` |
+| **Gen-2 (noisy)** | 6 stages, multi-AI league (had `1/18` midgame random moves!) | `14.40` |
+| **Gen-2 Clean** | Removed all midgame random moves after opening plies + TD-Leaf | `10.28` |
+| **12-Stage 8-Pat** | 12 fine 4-ply stages, 6,000 clean games | `10.13` |
+| **12-Stage 11-Pat** | Added `Corner 2×5`, `Diag 5`, `Diag 4` (2.0M weights) | `9.70` |
+| **`v1.1.0` Edax Anti-Sym** | **3,600 elite Exact-16 games (`179,994` pos) + 4-way mirror/color anti-symmetry (`w[swap01(f)] = -w[f]`) + cross-stage smoothing (18 epochs, `RMSE 11.18`)** | **`8.57`** |
+
+### Key Bugs Found & Fixed Through Evaluation
+1. **Tight MPC Margin (`380 cp`) Dropped 3 Club Games (`97W–3L`):** Early Omni pruned valid tactical sacrifices because `3.8` discs was narrower than neural eval variance. Widening Omni's MPC margin to `900 + (depth - 7) * 100` (`min_depth = 7`) immediately turned Club into **`200W – 0L – 0D` (`100.0%`, `+34.68` avg)**!
+2. **Midgame Random Noise Poisoned Neural Labels (`14.40` MAE):** The Gen-2 data generator injected a `1/18` random move *after* recording positions, making strong positions look like losses. Eliminating post-opening random moves cut validation error by **`4.1` discs** overnight (`14.40 → 10.28`).
+3. **4-Way Anti-Symmetry + Exact-16 Finishes (`9.70 → 8.57` MAE):** Enforcing `w[swap01(f)] = -w[f]` during Adam updates doubled effective training coverage and removed Black/White sign bias, while Exact-16 game finishes gave ground-truth endgame labels with zero overfitting across all 18 epochs.
+
+### Rejected Experiments (Measured & Reverted)
+Not every "clever" optimization worked—benchmarks caught 4 regressions immediately:
+- **Odd `min_depth = 13`:** Odd-even horizon parity hurt White (`97.5% → 93.0%` vs Master) → reverted to even `min_depth = 14`.
+- **Inner-Node Full Pattern Move Ordering + Oversized Per-Thread TT:** Thrashed mobile L3 cache across 8 parallel games (`97.5% → 93.5%`) → reverted in favor of ~5ns bitboard mobility ordering.
+- **Skipping `d=13` + Lowering `wld_thr` (`24 → 21`):** Starved `d=14` TT move ordering and lost proven 22–23 empty WLD wins (`97.5% → 95.0%`) → restored `wld_thr = 24` and full `12→13→14`.
+- **18-Second Hard Cap (`10×`) + Shared 2×4 SMP Contention:** Ran 5× slower and scored `92.9%` (`65W–5L` at 70/100) → restored the snappy `5.4s` (`3×`) cap.
+
+---
+
+## 5. How Much Better It Got: Verified Championship Scorecards
+
+### 500-Game Championship (`Unbeatable v2` vs `Omni` `10.13`-MAE 12-Stage, 1 core/game)
+| Opponent (100 games each) | **Unbeatable v2** (`v1.0.0`) | **Omni** (`10.13`-MAE 12-Stage) | Leap |
 | :--- | :--- | :--- | :--- |
-| **Club (Lv.1)** | **97W – 2L – 1D** (**97.5%**, `+33.50` avg) | 87W – 12L – 1D (87.5%) | **+10.0%** (6× fewer losses) |
-| **Advanced (Lv.2)** | **84W – 12L – 4D** (**86.0%**, `+22.38` avg) | 68W – 27L – 5D (70.5%) | **+15.5%** |
-| **Master (Lv.3)** | **80W – 20L – 0D** (**80.0%**, `+12.78` avg) | 66W – 29L – 5D (68.5%) | **+11.5%** |
-| **Grandmaster (Lv.4)** | **75W – 20L – 5D** (**77.5%**, `+10.26` avg) | 57W – 41L – 2D (58.0%) | **+19.5%** (losses cut in half) |
-| **Unbeatable v1 (Old Lv.5)** | **72W – 24L – 4D** (**74.0%**, `+5.87` avg) | *(v1 had 2,000ms vs v2's 800ms!)* | **~+182 Elo on 2.5× less time** |
-| **Total (500 games)** | **408W – 78L – 14D** (**83.0%**, `+16.96` avg) | — | Clear #1 across every tier |
+| **Club (Lv.1)** | 97W – 2L – 1D (97.5%, `+33.50`) | **100W – 0L – 0D** (**100.0%**, `+38.48`) | **0 losses** |
+| **Advanced (Lv.2)** | 84W – 12L – 4D (86.0%, `+22.38`) | **100W – 0L – 0D** (**100.0%**, `+28.00`) | **+14.0%, 0 losses** |
+| **Master (Lv.3)** | 80W – 20L – 0D (80.0%, `+12.78`) | **97W – 2L – 1D** (**97.5%**, `+17.68`) | **+17.5% (10× fewer losses)** |
+| **Grandmaster (Lv.4)** | 75W – 20L – 5D (77.5%, `+10.26`) | **90W – 9L – 1D** (**90.5%**, `+18.68`) | **+13.0%** |
+| **Unbeatable v1 / v2** | 72W – 24L – 4D vs v1 (74.0%, `+5.87`) | **88W – 10L – 2D vs v2** (**89.0%**, `+17.06`) | **~+360 Elo over v2** |
+| **Total (500 games)** | 408W – 78L – 14D (83.0%, `+16.96`) | **475W – 21L – 4D** (**95.4%**, `+23.98`) | **73% fewer losses** |
 
-We kept **both Unbeatable v1 (Lv.5) and Unbeatable v2 (Lv.6)** playable inside the app so players can experience the leap firsthand!
+### 300-Game 11-Pattern Branchless Fast Suite (`9.70`-MAE, 1 core/game)
+| Opponent (100 games each) | Record | Win Rate | Avg Disc Margin | Highlights |
+| :--- | :---: | :---: | :---: | :--- |
+| **Club (Lv.1)** | **100W – 0L – 0D** | **100.0%** | **`+38.82`** | Record margin, `0` losses |
+| **Advanced (Lv.2)** | **99W – 1L – 0D** | **99.0%** | **`+28.55`** | Black `50W–0L`, record margin |
+| **Master (Lv.3)** | **97W – 2L – 1D** | **97.5%** | **`+20.54`** | White **`50W–0L–0D`**, `+2.86` disc jump |
+| **Total (300 games)** | **296W – 3L – 1D** | **98.8%** | **`+29.30`** | **44% faster midgame**, `0.0ms` median endgame |
 
-### 100-Game Mirror Match (`Unbeatable v2A vs Unbeatable v2B`)
-- **Result:** `v2A: 47W` | `v2B: 46W` | `Draws: 7` (27/100 games decided by ≤4 discs).
-- **Standard Start (1,000ms/move):** `v2A (Black) 33 – 31 v2B (White)` — just 2 discs away from Othello's theoretical 32–32 draw.
-- **Color Split:** White won `50` games vs Black `43` (`7` draws), reflecting Othello's subtle second-mover endgame parity edge.
+### 6-Core Lock-Free Lazy SMP Verification (Real App Execution Mode)
+When running the **6-Core Lock-Free Lazy SMP** configuration used inside the app (instead of 1 core/game during parallel bulk benchmarks):
+- Flipped `4/4` single-core Master losses (`#4, #5, #13, #38`) to **`3W – 0L – 1D`** (`+18, +24, 0, +36`) with `424M–473M nodes/game`, `avg_d = 14.20–14.87`, and `0` timeouts.
+- Flipped all `3/3` remaining single-core losses from the 300-game 11-pattern suite (`Adv #13`, `Master #22`, `Master #24`) to **`3W – 0L`** (`+34, +22, +2`).
 
-### Empirical Myth-Busting: Do Early Corners Guarantee a Win?
-Across all 500 championship games, we tracked every single corner capture:
-- **First corner captured:** Won **61.3%** (`298/486`) — a real edge, yet **38.7%** of games were still won by the opponent who kept superior mobility!
-- **Early corner (≤28 plies):** Happened only **2 times in 500 games (`0.4%`)** because strong engines refuse to sacrifice mobility by playing early C/X-squares.
-- **More corners at ply 40:** Won **75.9%** (`66/87`).
-- **More final corners:** Won **83.1%** (`281/338`).
-
-**Takeaway:** Winning Othello isn't about rushing for an early corner—it's about **controlling mobility through the midgame so corners and stable edges fall naturally in the endgame**.
-
----
-
-## 4. Generating 4,900 Mathematically Verified Endgame Puzzles
-
-Many Othello puzzle packs suffer from duplicate boards, trivial positions where *every* move wins, or unsolvable traps. We wrote a Rust generator (`rust_engine/src/bin/gen_puzzles.rs`) enforcing:
-- **Global Deduplication:** `HashSet<(u64, u64, i32)>` guarantees zero duplicate positions across all 14 tiers (`2` to `12 Empty Squares`, 350 puzzles each = **4,900 unique puzzles**).
-- **Strict Critical-Win Verification:** Every single puzzle must have at least one exact winning move (`exact_diff > 0`) **and** at least one refutable non-winning move (`exact_diff <= 0`) verified by our Rust exact solver—plus automated Flutter tests verifying our Daily & Endgame puzzles on every build.
+> *Note on `v1.1.0`:* The 500-game (`95.4%`) and 300-game (`98.8%`) full suites above were recorded on our `10.13`-MAE and `9.70`-MAE milestones. The shipped `v1.1.0` APK integrates the newly trained **`8.57`-MAE (`11.18`-RMSE)** 4-way anti-symmetric Exact-16 weights along with fast mobility ordering and safe LMR (verified with 6/6 Rust unit tests and 9/9 Flutter integration tests), ready for future tournament tuning!
 
 ---
 
-## 5. Cracking the On-Device ARM64 Release APK Pipeline (`258 MB` → `7.9 MB`)
+## 6. Generating 4,900 Mathematically Verified Endgame Puzzles
 
-Compiling a Flutter Android Release APK natively on an ARM64 Linux environment on a phone hits three notorious roadblocks—here is how we solved every single one:
-
-1. **x86_64 `aapt2`:** Wrapped via `qemu-x86_64` and pointed Gradle via `android.aapt2FromMavenOverride`.
-2. **Android AOT `gen_snapshot`:**
-   - Flutter ships `android-arm64-release/linux-x64/gen_snapshot` as an x86_64 binary. Running it under `qemu-x86_64` hit an internal `SIGSEGV (MAPERR)`, while swapping in the Linux ARM64 host `gen_snapshot` produced an incompatible uncompressed-pointers snapshot that froze at launch.
-   - **Solution:** Installed **`box64`** and wrapped `gen_snapshot.x64` with `BOX64_NOBANNER=1 exec box64 ...` — producing a byte-exact `product ... android compressed-pointers` ARM64 AOT snapshot!
-3. **97% APK Size Reduction (`258 MB` Debug → `7.9 MB` Release):**
-   - Symlinked the NDK's x86_64 `llvm-strip` / `llvm-objcopy` to native ARM64 `llvm-strip-18` / `llvm-objcopy-18` (shrinking `libflutter.so` from `169.8 MB` to `11.3 MB` raw / `5.4 MB` compressed!).
-   - Enabled R8 (`isMinifyEnabled = true`, `isShrinkResources = true`), `--obfuscate --split-debug-info`, and `--tree-shake-icons` (99.8% font icon reduction!).
-   - Final verified Release APK: **`7.9 MB`** — cold-booting straight into Vulkan Impeller + Rust Native FFI with zero errors.
+Our Rust puzzle generator (`rust_engine/src/bin/gen_puzzles.rs`) produces **14 tiers × 350 = 4,900 unique puzzles** (`2` to `12 Empty Squares`) enforcing:
+- **Global Deduplication:** `HashSet<(u64, u64, i32)>` guarantees zero duplicate boards across all 14 tiers.
+- **Strict Critical-Win Verification:** Every puzzle has at least one exact winning move (`exact_diff > 0`) **and** at least one refutable non-winning move (`exact_diff <= 0`) verified by our Rust exact solver.
 
 ---
 
-## 6. Thoughtful Gameplay UX & Full-HD Match Visualization
+## 7. Cracking the On-Device ARM64 Release APK Pipeline (`258 MB` → `9.0 MB` with 2M Neural Weights)
 
-Every detail of the app was refined through live testing on the phone itself:
-- **Red Unbeatable v2 AI Assistant:** Toggleable **Assistant** button that highlights Unbeatable v2's recommended move in bright **red** on the board while keeping all other legal moves **white**.
-- **Edge-to-Edge Full-Width Board & Portrait Lock:** Compact `A–H` / `1–8` labels hugging the edges, zero wasted cell gaps, locked strictly to `portraitUp`.
-- **Pacing & Butterfly-Effect Practice:** `0.75s` AI turn pacing in `vs Rust AI` (with live AI clock ticking), `1.0s` centered `PASS` banner, and in Practice Mode: `1.0s` AI reply pacing, **Undo**, **Retry**, **Next Puzzle** auto-advance, and persistent **Live Butterfly Score Numbers (💡)** so players can see how a single move swings an endgame from `+8` to `-18`.
-- **Full-HD Annotated Match Videos:** Built a Python + Pillow + FFmpeg renderer generating **1080×1720**, **3-second-per-move** championship videos with compact **white dotted circles** for all legal moves, **gold dotted highlights** for the chosen move, and **cyan rings** on flipped discs.
+Compiling a Flutter Android Release APK natively on an ARM64 phone required solving three hurdles:
+1. **x86_64 `aapt2`:** Wrapped via `qemu-x86_64` and wired via `android.aapt2FromMavenOverride`.
+2. **Android AOT `gen_snapshot`:** Wrapped Flutter's `gen_snapshot.x64` with **`box64`** (`BOX64_NOBANNER=1 exec box64 ...`) to produce a byte-exact `product android compressed-pointers` ARM64 AOT snapshot.
+3. **96.5% APK Size Reduction (`258 MB` Debug → `9.0 MB` Release):** Symlinked NDK `llvm-strip`/`llvm-objcopy` to native ARM64 `llvm-strip-18`/`llvm-objcopy-18`, enabled R8 minification + resource shrinking, `--obfuscate --split-debug-info`, and `--tree-shake-icons` (99.7% font reduction). Even after embedding **`2,007,252` neural weights (`4.01 MB` raw)**, the final `v1.1.0` Release APK is just **`9.0 MB`** (only `+1.1 MB` over `v1.0.0`)!
+
+---
+
+## 8. App Integration & Gameplay Polish (`v1.1.0`)
+
+- **Level 7 `Omni` + Legacy Engines Preserved:** Players can challenge `Omni` (`Lv.7`, default) or compare it directly against `Unbeatable v2` (`Lv.6`) and `Unbeatable v1` (`Lv.5`).
+- **Red Omni AI Assistant Throughout:** Replaced `Unbeatable v2` with **Omni** as the toggleable Red **Assistant** in `vs Rust AI` and `2P Local` (`650ms` 6-core Lazy SMP), and upgraded Practice Mode's Interactive Lessons & Endgame Puzzle AI replies to **Omni**.
+- **Edge-to-Edge Board & Portrait Lock:** Full-width 8×8 grid with compact `A–H` / `1–8` borders, `portraitUp` lock, `0.75s` AI pacing (`1.0s` in Practice Mode), `1.0s` `PASS` banner, Undo/Retry, and Live Butterfly Score Numbers (`💡`).
 
 ---
 
 ## Try It / Explore the Code
 - **GitHub Repository:** [https://github.com/localhost-server/othello-reversi-ai](https://github.com/localhost-server/othello-reversi-ai)
-- **Tech Stack:** Rust (`cdylib` bitboard engine) · Flutter 3.50 (Vulkan Impeller) · Kotlin (`MethodChannel`) · Python + Pillow + FFmpeg (benchmarks & video rendering)
+- **Download Release APK (`v1.1.0`, 9.0 MB ARM64):** [Othello-Reversi-AI-v1.1.0-arm64.apk](https://github.com/localhost-server/othello-reversi-ai/releases/download/v1.1.0/Othello-Reversi-AI-v1.1.0-arm64.apk)
+- **Tech Stack:** Pure Rust (`cdylib` bitboard + 2M-weight Edax neural engine + Lock-Free Lazy SMP) · Flutter (Vulkan Impeller) · Kotlin (`MethodChannel`) · Python + Pillow + FFmpeg (video rendering)

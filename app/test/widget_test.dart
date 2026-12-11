@@ -16,8 +16,8 @@ void main() {
     final legal = engine.legalMoves(kInitialBlack, kInitialWhite);
     expect(popCount64(legal), 4);
 
-    // Level 8 (Unbeatable v1) and Level 9 (Unbeatable v2) both return legal moves
-    for (final lvl in [8, 9]) {
+    // Level 8 (Unbeatable v1), Level 9 (Unbeatable v2), and Level 10 (Omni) all return legal moves
+    for (final lvl in [8, 9, 10]) {
       final res = engine.search(
         kInitialBlack,
         kInitialWhite,
@@ -50,6 +50,7 @@ void main() {
     await tester.pumpWidget(OthelloProApp(engine: engine));
 
     expect(find.text('Player vs Unbeatable Rust AI'), findsOneWidget);
+    expect(find.text('Omni'), findsOneWidget);
     expect(find.text('Unbeatable v2'), findsOneWidget);
     expect(find.text('Unbeatable v1'), findsOneWidget);
     expect(find.text('Start Match vs AI'), findsOneWidget);
@@ -448,7 +449,7 @@ void main() {
     expect(find.text('White wins on time'), findsNothing);
   });
 
-  testWidgets('Unbeatable v2 AI Assistant highlights recommended move in red and toggles cleanly',
+  testWidgets('Omni AI Assistant highlights recommended move in red and toggles cleanly',
       (tester) async {
     final engine = createOthelloEngine();
     await tester.pumpWidget(
@@ -467,8 +468,8 @@ void main() {
     expect(find.text('Resign'), findsNothing);
     expect(find.textContaining('Red dot on board'), findsNothing);
 
-    // Wait for isolate to finish Unbeatable v2 recommendation
-    for (var i = 0; i < 20; i++) {
+    // Wait for isolate to finish Omni recommendation
+    for (var i = 0; i < 30; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
       final bw = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));

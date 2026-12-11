@@ -17,7 +17,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tabIndex = 0;
-  int _selectedCpuLevel = 6; // Default: Unbeatable v2
+  int _selectedCpuLevel = 7; // Default: Omni
   PlayerColor _humanColor = PlayerColor.black;
   GameFormat _selectedFormat = GameFormat.standard5m;
 
@@ -162,7 +162,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onSelectionChanged: (s) => setState(() => _humanColor = s.first),
               ),
               const SizedBox(height: 16),
-              const Text('Tap Any AI Difficulty (1–6) to Play', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text('Tap Any AI Difficulty (1–7) to Play', style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               ...kCpuProfiles.reversed.map((p) {
                 final selected = p.level == _selectedCpuLevel;
@@ -170,8 +170,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: selected ? const Color(0xFF15382B) : const Color(0xFF161D24),
                   child: ListTile(
                     leading: CircleAvatar(
-                      backgroundColor: p.level == 5 ? Colors.amberAccent : Colors.teal,
-                      foregroundColor: Colors.black,
+                      backgroundColor: p.level == 7
+                          ? Colors.redAccent
+                          : (p.level == 6 ? Colors.amberAccent : Colors.teal),
+                      foregroundColor: p.level == 7 ? Colors.white : Colors.black,
                       child: Text('${p.level}', style: const TextStyle(fontWeight: FontWeight.bold)),
                     ),
                     title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
