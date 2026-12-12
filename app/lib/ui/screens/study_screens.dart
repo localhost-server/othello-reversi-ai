@@ -249,11 +249,13 @@ class _LessonRunnerScreenState extends State<LessonRunnerScreen> {
                 ),
                 const SizedBox(height: 8),
                 OthelloBoardWidget(
+                  key: ValueKey('lesson:${widget.lesson.id}:$_stepIdx'),
                   black: _black,
                   white: _white,
                   legalMask: legal,
                   lastMove: _lastMove,
                   interactive: !_stepSolved && !_aiWaiting,
+                  suppressSpecialFx: _aiWaiting,
                   onSquareTap: _handleTap,
                 ),
                 const SizedBox(height: 8),
@@ -456,6 +458,8 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
   bool _holdingFx = false;
   bool _appInBackground = false;
   bool _aiThinking = false;
+  bool _lastMoveWasUser = false;
+  int _boardGeneration = 0;
   bool _showHint = false;
   Map<int, int>? _scores;
   String _message = '';
@@ -516,6 +520,8 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
     _holdingPass = false;
     _holdingFx = false;
     _aiThinking = false;
+    _lastMoveWasUser = false;
+    _boardGeneration++;
     _passBanner = null;
     _snapshots.clear();
     final current = _currentPuzzle;
@@ -577,6 +583,8 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
       _holdingPass = false;
       _holdingFx = false;
       _aiThinking = false;
+      _lastMoveWasUser = false;
+      _boardGeneration++;
       _passBanner = null;
       _lastMistakeSquare = null;
       _message = 'Undid move — try another square as ${_solverColor.label}.';
@@ -626,6 +634,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
         _black = applied.nextOpp;
       }
       _lastMove = sq;
+      _lastMoveWasUser = true;
       _scores = null;
       _advanceTurn();
     });
@@ -682,6 +691,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
               _black = app.nextOpp;
             }
             _lastMove = res.bestMove;
+            _lastMoveWasUser = false;
             _advanceTurn();
           }
         });
@@ -781,6 +791,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
                 ),
                 const SizedBox(height: 8),
                 OthelloBoardWidget(
+                  key: ValueKey('${current.id}:$_boardGeneration'),
                   black: _black,
                   white: _white,
                   legalMask: legal,
@@ -790,8 +801,9 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
                   interactive:
                       !_finished && !_holdingPass && !_holdingFx && !_aiThinking && _turn == _solverColor,
                   passBanner: _passBanner,
-                  gameFinished: _finished,
+                  gameFinished: false,
                   humanColor: _solverColor,
+                  suppressSpecialFx: !_lastMoveWasUser,
                   onSquareTap: _tap,
                 ),
                 const SizedBox(height: 8),

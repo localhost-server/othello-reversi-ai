@@ -755,6 +755,7 @@ class OthelloBoardWidget extends StatefulWidget {
     this.demoFxSerial = 0,
     this.gameFinished = false,
     this.humanColor,
+    this.suppressSpecialFx = false,
   });
 
   final BigInt black;
@@ -775,6 +776,7 @@ class OthelloBoardWidget extends StatefulWidget {
   final int demoFxSerial;
   final bool gameFinished;
   final PlayerColor? humanColor;
+  final bool suppressSpecialFx;
 
   @override
   State<OthelloBoardWidget> createState() => _OthelloBoardWidgetState();
@@ -911,9 +913,19 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
       }
     }
 
-    if (!AppThemeStore.instance.fxEnabled) {
-      if (popCount64(widget.black | widget.white) ==
-          popCount64(oldWidget.black | oldWidget.white) + 1) {
+    if (!AppThemeStore.instance.fxEnabled || widget.suppressSpecialFx) {
+      final oldTotal = popCount64(oldWidget.black | oldWidget.white);
+      final newTotal = popCount64(widget.black | widget.white);
+      final moveSq = widget.lastMove;
+      if (newTotal == oldTotal + 1 && moveSq != null && moveSq >= 0 && moveSq < 64) {
+        if (AppThemeStore.instance.fxEnabled) {
+          final blackMoved = hasBit(widget.black, moveSq) && !hasBit(oldWidget.black, moveSq);
+          final flippedMask =
+              blackMoved ? (oldWidget.white & widget.black) : (oldWidget.black & widget.white);
+          _animOriginSq = moveSq;
+          _animFlippedMask = flippedMask;
+          _flipController.forward(from: 0.0);
+        }
         SoundEffects.play('place', volume: 0.78);
       }
       return;

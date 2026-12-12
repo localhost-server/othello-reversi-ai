@@ -234,12 +234,17 @@ void main() {
     }
 
     expect(find.textContaining('Solved!'), findsOneWidget);
+    expect(find.text('VICTORY!'), findsNothing);
+    expect(find.text('DEFEAT'), findsNothing);
     expect(SolvedPuzzleStore.instance.isSolved(p1.id), isTrue);
 
-    // Auto-advances to puzzle #2 after 1.2s delay.
+    // Auto-advances to puzzle #2 after 1.2s delay with a freshly mounted board (zero stale FX).
     await tester.pump(const Duration(milliseconds: 1300));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text(b2Puzzles[1].title), findsOneWidget);
+    expect(find.text('VICTORY!'), findsNothing);
+    expect(find.text('BOARD SPLIT!'), findsNothing);
+    expect(find.text('EDGE DOMINATED!'), findsNothing);
 
     // Back to TierPuzzlesScreen shows solved checkmark & counter.
     await tester.pageBack();
@@ -303,9 +308,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1100));
     }
 
-    // Move was allowed to play out: game ended with mistake warning, Undo, and Retry button.
+    // Move was allowed to play out: game ended with mistake warning, Undo, and Retry button (no DEFEAT/VICTORY banner).
     expect(find.textContaining('Mistake on ${squareName(losingSq)}'), findsOneWidget);
     expect(find.textContaining('Mistakes: 1'), findsOneWidget);
+    expect(find.text('DEFEAT'), findsNothing);
+    expect(find.text('VICTORY!'), findsNothing);
     expect(find.text('Undo'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(SolvedPuzzleStore.instance.isSolved(p8.id), isFalse);
