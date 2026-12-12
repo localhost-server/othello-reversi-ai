@@ -6,6 +6,156 @@ import '../../engine/opening_book.dart';
 
 const int kOpeningFxDurationMs = 1550;
 
+({Color primary, Color secondary, double hueDeg}) openingPaletteFor(OthelloOpening op) {
+  switch (op.name) {
+    // --- Cow / Heath / Chimney family (base emerald-teal) ---
+    case 'Cow':
+      return (primary: const Color(0xFF10B981), secondary: const Color(0xFF38BDF8), hueDeg: 0);
+    case 'Chimney':
+      return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFF818CF8), hueDeg: 40);
+    case 'Heath (Tobidashi)':
+      return (primary: const Color(0xFF84CC16), secondary: const Color(0xFFFACC15), hueDeg: -48);
+    case 'Heath-Chimney':
+      return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFFB7185), hueDeg: 145);
+    case 'Iwasaki':
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF22D3EE), hueDeg: 95);
+
+    // --- Rose family (base ruby-crimson) ---
+    case 'Rose Category':
+      return (primary: const Color(0xFFFB7185), secondary: const Color(0xFFF59E0B), hueDeg: 0);
+    case 'Rose':
+      return (primary: const Color(0xFFEC4899), secondary: const Color(0xFFC084FC), hueDeg: -24);
+    case 'Rose-Bill':
+      return (primary: const Color(0xFFFBBF24), secondary: const Color(0xFFF97316), hueDeg: 38);
+    case 'Central Rose-Bill':
+      return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFF60A5FA), hueDeg: 185);
+    case 'Tamenori':
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFFF472B6), hueDeg: 245);
+    case 'Rose-v-Tamenori':
+      return (primary: const Color(0xFF10B981), secondary: const Color(0xFFFDE047), hueDeg: 140);
+
+    // --- Tiger family (base fiery amber-gold) ---
+    case 'Tiger Category':
+      return (primary: const Color(0xFFFFB703), secondary: const Color(0xFFFF5400), hueDeg: 0);
+    case 'Tiger':
+      return (primary: const Color(0xFFFF4D4F), secondary: const Color(0xFFFFD166), hueDeg: -20);
+    case 'Stephenson':
+      return (primary: const Color(0xFF06B6D4), secondary: const Color(0xFF38BDF8), hueDeg: 165);
+    case "Leader's Tiger":
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFFEC4899), hueDeg: 265);
+    case 'Brightwell':
+      return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF2DD4BF), hueDeg: 85);
+    case 'Aubrey / Tanaka':
+      return (primary: const Color(0xFF3B82F6), secondary: const Color(0xFF67E8F9), hueDeg: 205);
+    case 'Kung':
+      return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFFFBBF24), hueDeg: 310);
+    case 'No-Kung':
+      return (primary: const Color(0xFF14B8A6), secondary: const Color(0xFF60A5FA), hueDeg: 135);
+    case "COMP'OTH":
+      return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFFFDE68A), hueDeg: 190);
+    case 'FJT':
+      return (primary: const Color(0xFFA3E635), secondary: const Color(0xFFF59E0B), hueDeg: 52);
+    case 'Ishii':
+      return (primary: const Color(0xFFD946EF), secondary: const Color(0xFF818CF8), hueDeg: 285);
+    case 'Mainline Tiger':
+      return (primary: const Color(0xFFFFD166), secondary: const Color(0xFFFFF3B0), hueDeg: 22);
+
+    // --- Cat family (base electric violet) ---
+    case 'Cat Category':
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF22D3EE), hueDeg: 0);
+    case 'Cat':
+      return (primary: const Color(0xFFEC4899), secondary: const Color(0xFFFBBF24), hueDeg: 50);
+    case 'Perpendicular Wedge':
+      return (primary: const Color(0xFF06B6D4), secondary: const Color(0xFF3B82F6), hueDeg: -80);
+    case 'Raccoon Dog':
+      return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFF34D399), hueDeg: 118);
+
+    // --- Buffalo family (base electric blue) ---
+    case 'Buffalo':
+      return (primary: const Color(0xFF3B82F6), secondary: const Color(0xFF38BDF8), hueDeg: 0);
+    case 'Maruoka / Tanida Buffalo':
+      return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFFB7185), hueDeg: 145);
+    case 'Diagonal Horse':
+      return (primary: const Color(0xFFC084FC), secondary: const Color(0xFF22D3EE), hueDeg: 80);
+
+    // --- Bat family (base crimson-magenta) ---
+    case 'Bat (Cambridge)':
+      return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFFA855F7), hueDeg: 0);
+    case 'Heath-Bat':
+      return (primary: const Color(0xFF10B981), secondary: const Color(0xFFA3E635), hueDeg: 145);
+    case 'Tanida':
+      return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFF3B82F6), hueDeg: 210);
+    case 'Maruoka':
+      return (primary: const Color(0xFFFBBF24), secondary: const Color(0xFFF97316), hueDeg: 52);
+    case 'Melnikov':
+      return (primary: const Color(0xFF8B5CF6), secondary: const Color(0xFFF472B6), hueDeg: 280);
+
+    // --- Rabbit & Rocket families ---
+    case 'Rabbit':
+      return (primary: const Color(0xFF67E8F9), secondary: const Color(0xFFFBBF24), hueDeg: 0);
+    case 'Wild Rabbit':
+      return (primary: const Color(0xFFFB7185), secondary: const Color(0xFFF59E0B), hueDeg: 155);
+    case 'Rocket':
+      return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFF38BDF8), hueDeg: 0);
+    case 'Swallow':
+      return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFFA855F7), hueDeg: 170);
+
+    // --- Geometric Laser families ---
+    case 'Perpendicular Opening':
+      return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFFFFD166), hueDeg: 0);
+    case 'Perpendicular Pivot':
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF38BDF8), hueDeg: 0);
+    case 'Diagonal Opening':
+      return (primary: const Color(0xFF10B981), secondary: const Color(0xFF38BDF8), hueDeg: 0);
+    case 'Diagonal Gambit':
+      return (primary: const Color(0xFFFBBF24), secondary: const Color(0xFFEC4899), hueDeg: 0);
+    case 'Parallel Opening':
+      return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFEC4899), hueDeg: 0);
+    case 'Parallel Attack':
+      return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFFFBBF24), hueDeg: 0);
+    case 'Parallel Center':
+      return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFFA855F7), hueDeg: 0);
+    default:
+      return (
+        primary: openingAccentColor(op.visual),
+        secondary: openingSecondaryColor(op.visual),
+        hueDeg: 0,
+      );
+  }
+}
+
+/// Exact RGB hue-rotation 4x5 color matrix that preserves alpha transparency.
+ColorFilter _hueShiftFilter(double degrees) {
+  final rad = degrees * math.pi / 180.0;
+  final cosA = math.cos(rad);
+  final sinA = math.sin(rad);
+  const lumR = 0.213;
+  const lumG = 0.715;
+  const lumB = 0.072;
+  return ColorFilter.matrix(<double>[
+    lumR + cosA * (1 - lumR) + sinA * (-lumR),
+    lumG + cosA * (-lumG) + sinA * (-lumG),
+    lumB + cosA * (-lumB) + sinA * (1 - lumB),
+    0,
+    0,
+    lumR + cosA * (-lumR) + sinA * 0.143,
+    lumG + cosA * (1 - lumG) + sinA * 0.140,
+    lumB + cosA * (-lumB) + sinA * (-0.283),
+    0,
+    0,
+    lumR + cosA * (-lumR) + sinA * (-(1 - lumR)),
+    lumG + cosA * (-lumG) + sinA * lumG,
+    lumB + cosA * (1 - lumB) + sinA * lumB,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+}
+
 Color openingAccentColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.perpendicular => const Color(0xFF22D3EE),
       OpeningVisualKind.diagonal => const Color(0xFF10B981),
@@ -120,8 +270,10 @@ class _OpeningFxOverlayState extends State<OpeningFxOverlay>
     final op = _displayOpening;
     if (op == null) return const SizedBox.shrink();
 
-    final primary = openingAccentColor(op.visual);
-    final secondary = openingSecondaryColor(op.visual);
+    final palette = openingPaletteFor(op);
+    final primary = palette.primary;
+    final secondary = palette.secondary;
+    final hueDeg = palette.hueDeg;
     final emblemAsset = op.emblemAsset;
 
     return IgnorePointer(
@@ -173,12 +325,22 @@ class _OpeningFxOverlayState extends State<OpeningFxOverlay>
                               ),
                             ),
                             padding: const EdgeInsets.all(6),
-                            child: Image.asset(
-                              emblemAsset,
-                              fit: BoxFit.contain,
-                              filterQuality: FilterQuality.high,
-                              gaplessPlayback: true,
-                            ),
+                            child: hueDeg == 0
+                                ? Image.asset(
+                                    emblemAsset,
+                                    fit: BoxFit.contain,
+                                    filterQuality: FilterQuality.high,
+                                    gaplessPlayback: true,
+                                  )
+                                : ColorFiltered(
+                                    colorFilter: _hueShiftFilter(hueDeg),
+                                    child: Image.asset(
+                                      emblemAsset,
+                                      fit: BoxFit.contain,
+                                      filterQuality: FilterQuality.high,
+                                      gaplessPlayback: true,
+                                    ),
+                                  ),
                           ),
                         ),
                         const SizedBox(height: 6),
