@@ -136,6 +136,19 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
                         label: const Text('Preview Edge FX'),
                       ),
                       OutlinedButton.icon(
+                        onPressed: () => _playDemo(const BoardSpecialFx(
+                          kind: BoardFxKind.powerLine,
+                          originSq: 27,
+                          isBlackMover: true,
+                          lineIsRow: true,
+                          lineIndex: 3,
+                          label: 'POWER LINE!',
+                          durationMs: 1250,
+                        )),
+                        icon: const Icon(Icons.horizontal_rule, size: 16),
+                        label: const Text('Power Line'),
+                      ),
+                      OutlinedButton.icon(
                         onPressed: () => _playDemo(BoardSpecialFx(
                           kind: BoardFxKind.crossfire,
                           originSq: 27,

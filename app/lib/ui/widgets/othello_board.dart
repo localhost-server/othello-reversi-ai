@@ -13,6 +13,7 @@ enum BoardFxKind {
   fourCornerCrown,
   fullEdge,
   fortress,
+  powerLine,
   diagonalSlash,
   crossfire,
   megaFlip,
@@ -31,6 +32,8 @@ class BoardSpecialFx {
     required this.isBlackMover,
     this.flippedMask,
     this.edge,
+    this.lineIsRow = true,
+    this.lineIndex = 3,
     this.isMainDiag = true,
     this.label,
     this.flipCount = 0,
@@ -42,6 +45,8 @@ class BoardSpecialFx {
   final bool isBlackMover;
   final BigInt? flippedMask;
   final BoardEdge? edge;
+  final bool lineIsRow;
+  final int lineIndex;
   final bool isMainDiag;
   final String? label;
   final int flipCount;
@@ -60,6 +65,22 @@ final BigInt _kMainDiagMask =
     bitAt(0) | bitAt(9) | bitAt(18) | bitAt(27) | bitAt(36) | bitAt(45) | bitAt(54) | bitAt(63);
 final BigInt _kAntiDiagMask =
     bitAt(7) | bitAt(14) | bitAt(21) | bitAt(28) | bitAt(35) | bitAt(42) | bitAt(49) | bitAt(56);
+
+(bool isRow, int index)? _newlyCompletedInteriorLine(BigInt oldSide, BigInt newSide) {
+  for (var r = 1; r <= 6; r++) {
+    final mask = _kTopEdgeMask << (r * 8);
+    if ((oldSide & mask) != mask && (newSide & mask) == mask) {
+      return (true, r);
+    }
+  }
+  for (var c = 1; c <= 6; c++) {
+    final mask = _kLeftEdgeMask << c;
+    if ((oldSide & mask) != mask && (newSide & mask) == mask) {
+      return (false, c);
+    }
+  }
+  return null;
+}
 
 int _countFlippedDirections(int originSq, BigInt flippedMask) {
   if (flippedMask == BigInt.zero) return 0;
@@ -200,6 +221,23 @@ BoardSpecialFx? detectSpecialBoardFx({
       flippedMask: flippedMask,
       edge: completedEdge,
       label: 'EDGE DOMINATED!',
+      flipCount: flipCount,
+      durationMs: 1250,
+    );
+  }
+
+  // Interior end-to-end horizontal row (2..7) or vertical column (B..G) completed!
+  final completedLine = _newlyCompletedInteriorLine(oldMe, newMe);
+  if (completedLine != null) {
+    final (isRow, idx) = completedLine;
+    return BoardSpecialFx(
+      kind: BoardFxKind.powerLine,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      lineIsRow: isRow,
+      lineIndex: idx,
+      label: 'POWER LINE!',
       flipCount: flipCount,
       durationMs: 1250,
     );
@@ -737,6 +775,7 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
         SoundEffects.play('corner', volume: 0.92, rate: fx.kind == BoardFxKind.fourCornerCrown ? 1.08 : 1.0);
       case BoardFxKind.fullEdge:
       case BoardFxKind.fortress:
+      case BoardFxKind.powerLine:
       case BoardFxKind.diagonalSlash:
         SoundEffects.play('place', volume: 0.72);
         SoundEffects.play('edge', volume: 0.90, rate: fx.kind == BoardFxKind.fortress ? 1.08 : 1.0);
@@ -1042,8 +1081,11 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                       final scale = 0.84 +
                           0.18 * Curves.easeOutBack.transform(t.clamp(0.0, 0.42) / 0.42);
                       final accent = switch (_activeFx!.kind) {
-                        BoardFxKind.fullEdge || BoardFxKind.fortress || BoardFxKind.diagonalSlash =>
+                        BoardFxKind.fullEdge ||
+                        BoardFxKind.fortress ||
+                        BoardFxKind.diagonalSlash =>
                           spec.secondaryAccent,
+                        BoardFxKind.powerLine => spec.primaryAccent,
                         BoardFxKind.cornerCapture ||
                         BoardFxKind.fourCornerCrown ||
                         BoardFxKind.victoryBurst =>
@@ -1675,6 +1717,52 @@ class _SpecialEventFxPainter extends CustomPainter {
         );
         _drawParticleSparks(canvas, c, cell, gold, spec.primaryAccent, 8, 2.2, fade);
       }
+    } else if (fx.kind == BoardFxKind.powerLine) {
+      final sweep = Curves.easeOutCubic.transform(t.clamp(0.0, 0.76) / 0.76);
+      final Offset endA;
+      final Offset endB;
+      final Offset startPt;
+      if (fx.lineIsRow) {
+        final y = (fx.lineIndex + 0.5) * cell;
+        endA = Offset(cell * 0.2, y);
+        endB = Offset(size.width - cell * 0.2, y);
+        startPt = Offset(origin.dx, y);
+      } else {
+        final x = (fx.lineIndex + 0.5) * cell;
+        endA = Offset(x, cell * 0.2);
+        endB = Offset(x, size.height - cell * 0.2);
+        startPt = Offset(x, origin.dy);
+      }
+      final tipA = Offset.lerp(startPt, endA, sweep)!;
+      final tipB = Offset.lerp(startPt, endB, sweep)!;
+      // Dual plasma beams racing outward from the played square to both opposite ends
+      final outerGlow = Paint()
+        ..color = spec.primaryAccent.withValues(alpha: 0.82 * fade)
+        ..strokeWidth = cell * 0.52 * fade
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+      final innerCore = Paint()
+        ..color = Colors.white.withValues(alpha: 0.96 * fade)
+        ..strokeWidth = 3.4 * fade
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(tipA, tipB, outerGlow);
+      canvas.drawLine(tipA, tipB, innerCore);
+
+      // Ring burst on every disc along that full straight line
+      for (var i = 0; i < 8; i++) {
+        final sq = fx.lineIsRow ? (fx.lineIndex * 8 + i) : (i * 8 + fx.lineIndex);
+        final c = _cellCenter(sq, cell);
+        canvas.drawCircle(
+          c,
+          cell * (0.40 + 0.20 * t),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2 * fade
+            ..color = spec.secondaryAccent.withValues(alpha: 0.88 * fade),
+        );
+      }
+      _drawParticleSparks(canvas, tipA, cell, spec.primaryAccent, spec.secondaryAccent, 10, 2.0, fade);
+      _drawParticleSparks(canvas, tipB, cell, spec.primaryAccent, spec.secondaryAccent, 10, 2.0, fade);
     } else if (fx.kind == BoardFxKind.diagonalSlash) {
       final p0 = fx.isMainDiag ? Offset(cell * 0.4, cell * 0.4) : Offset(size.width - cell * 0.4, cell * 0.4);
       final p1 = fx.isMainDiag

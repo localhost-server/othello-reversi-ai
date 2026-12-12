@@ -574,4 +574,44 @@ void main() {
     expect(find.text('0:02'), findsOneWidget); // White's clock now ticks down cleanly
     expect(find.text('0:03'), findsOneWidget); // Black's clock untouched
   });
+
+  testWidgets('Completing an end-to-end interior horizontal row triggers POWER LINE animation and holds turn',
+      (tester) async {
+    AppThemeStore.instance.resetForTesting();
+    final engine = createOthelloEngine();
+    // Row 4 (row idx 3: sq 24..31): Black on 24..28, White on 29..30; Black plays H4 (sq 31) to own all 8!
+    // Give White an extra disc on 36 (E5) and Black on 44 (E6) so White has a legal reply after.
+    final initBlack = bitAt(24) | bitAt(25) | bitAt(26) | bitAt(27) | bitAt(28) | bitAt(44);
+    final initWhite = bitAt(29) | bitAt(30) | bitAt(36);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.passAndPlay,
+          format: GameFormat.standard5m,
+          timeControl: const TimeControl(baseMs: 3000, incrementMs: 0),
+          initialBlack: initBlack,
+          initialWhite: initWhite,
+          initialTurn: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(31)); // H4 completes Row 4 end-to-end
+    await tester.pump();
+    await tester.tap(cells.at(31));
+    await tester.pump();
+
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('POWER LINE!'), findsOneWidget);
+    expect(tester.widget<OthelloBoardWidget>(board).interactive, isFalse);
+
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.text('POWER LINE!'), findsNothing);
+    expect(tester.widget<OthelloBoardWidget>(board).interactive, isTrue);
+  });
 }
