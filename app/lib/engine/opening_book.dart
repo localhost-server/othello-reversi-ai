@@ -15,6 +15,7 @@ enum OpeningVisualKind {
   rose,
   rocket,
   dog,
+  dragon,
 }
 
 class OthelloOpening {
@@ -48,6 +49,7 @@ class OthelloOpening {
         OpeningVisualKind.rose => 'assets/images/openings/opening_rose.png',
         OpeningVisualKind.rocket => 'assets/images/openings/opening_rocket.png',
         OpeningVisualKind.dog => 'assets/images/openings/opening_dog.png',
+        OpeningVisualKind.dragon => 'assets/images/openings/opening_dragon.png',
         OpeningVisualKind.perpendicular ||
         OpeningVisualKind.diagonal ||
         OpeningVisualKind.parallel =>
@@ -98,15 +100,45 @@ const List<OthelloOpening> kOthelloOpenings = [
   ),
   OthelloOpening(
     family: 'Perpendicular',
+    name: 'Dragon Category',
+    moves: 'f5d6c3f4',
+    visual: OpeningVisualKind.dragon,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Dragon',
+    moves: 'f5d6c3f4f6',
+    visual: OpeningVisualKind.dragon,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Fuujin',
+    moves: 'c4e3f6c5c3e6c6g6',
+    visual: OpeningVisualKind.dragon,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
     name: 'Cat Category',
     moves: 'f5d6c4',
     visual: OpeningVisualKind.cat,
   ),
   OthelloOpening(
     family: 'Perpendicular',
-    name: 'Rose Category',
+    name: 'Rabbit Category',
     moves: 'f5d6c5',
-    visual: OpeningVisualKind.rose,
+    visual: OpeningVisualKind.rabbit,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Wild Rabbit Category',
+    moves: 'f5d6c6',
+    visual: OpeningVisualKind.rabbit,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Horse',
+    moves: 'f5d6c5f4d3',
+    visual: OpeningVisualKind.buffalo,
   ),
   OthelloOpening(
     family: 'Perpendicular',
@@ -357,6 +389,12 @@ const List<OthelloOpening> kOthelloOpenings = [
     name: 'Parallel Center',
     moves: 'f5f4e3',
     visual: OpeningVisualKind.parallel,
+  ),
+  OthelloOpening(
+    family: 'Parallel',
+    name: 'Mouse',
+    moves: 'c4c5d6c3e6',
+    visual: OpeningVisualKind.cat,
   ),
 ];
 

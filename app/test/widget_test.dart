@@ -900,6 +900,16 @@ void main() {
     // Move-4 Tiger Dog Category (matching Othello Quest screenshot: 1. d3 2. c5 3. f6 4. f3 == f5 d6 c3 f3)
     expect(replayLookup('d3c5f6f3')?.name, 'Tiger Dog Category');
     expect(replayLookup('f5d6c3f3')?.name, 'Tiger Dog Category');
+    // Move-4 Dragon Category (matching 20:20 screenshot: 1. d3 2. c5 3. f6 4. e3 == f5 d6 c3 f4 == c4 e3 f6 c5)
+    expect(replayLookup('d3c5f6e3')?.name, 'Dragon Category');
+    expect(replayLookup('f5d6c3f4')?.name, 'Dragon Category');
+    expect(replayLookup('c4e3f6c5')?.name, 'Dragon Category');
+    expect(replayLookup('f5d6c3f4f6')?.name, 'Dragon');
+    expect(replayLookup('c4e3f6c5c3e6c6g6')?.name, 'Fuujin');
+    expect(replayLookup('f5d6c5')?.name, 'Rabbit Category');
+    expect(replayLookup('f5d6c6')?.name, 'Wild Rabbit Category');
+    expect(replayLookup('f5d6c5f4d3')?.name, 'Horse');
+    expect(replayLookup('c4c5d6c3e6')?.name, 'Mouse');
     // Tiger transposition (moves 3 & 5 swapped: f5 d6 c4 d3 c3 == Tiger)
     expect(replayLookup('f5d6c4d3c3')?.name, 'Tiger');
     // Cow, Buffalo, Rose-Bill, Snake

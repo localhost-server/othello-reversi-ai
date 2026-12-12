@@ -39,6 +39,12 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFFFFB703), secondary: const Color(0xFFFF5400), hueDeg: 0);
     case 'Tiger Dog Category':
       return (primary: const Color(0xFFFB923C), secondary: const Color(0xFF22D3EE), hueDeg: 0);
+    case 'Dragon Category':
+      return (primary: const Color(0xFFEF4444), secondary: const Color(0xFFFBBF24), hueDeg: 0);
+    case 'Dragon':
+      return (primary: const Color(0xFF06B6D4), secondary: const Color(0xFFFB7185), hueDeg: 175);
+    case 'Fuujin':
+      return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF38BDF8), hueDeg: 115);
     case 'Tiger':
       return (primary: const Color(0xFFFF4D4F), secondary: const Color(0xFFFFD166), hueDeg: -20);
     case 'Stephenson':
@@ -93,10 +99,18 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFF8B5CF6), secondary: const Color(0xFFF472B6), hueDeg: 280);
 
     // --- Rabbit & Rocket families ---
+    case 'Rabbit Category':
+      return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFFFDE047), hueDeg: 18);
+    case 'Wild Rabbit Category':
+      return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFF22D3EE), hueDeg: 195);
     case 'Rabbit':
       return (primary: const Color(0xFF67E8F9), secondary: const Color(0xFFFBBF24), hueDeg: 0);
     case 'Wild Rabbit':
       return (primary: const Color(0xFFFB7185), secondary: const Color(0xFFF59E0B), hueDeg: 155);
+    case 'Horse':
+      return (primary: const Color(0xFFF97316), secondary: const Color(0xFFFACC15), hueDeg: 185);
+    case 'Mouse':
+      return (primary: const Color(0xFF2DD4BF), secondary: const Color(0xFFFBBF24), hueDeg: -115);
     case 'Rocket':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFF38BDF8), hueDeg: 0);
     case 'Swallow':
@@ -172,6 +186,7 @@ Color openingAccentColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.rose => const Color(0xFFFB7185),
       OpeningVisualKind.rocket => const Color(0xFFF59E0B),
       OpeningVisualKind.dog => const Color(0xFFFB923C),
+      OpeningVisualKind.dragon => const Color(0xFFEF4444),
     };
 
 Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
@@ -188,6 +203,7 @@ Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.rose => const Color(0xFFF59E0B),
       OpeningVisualKind.rocket => const Color(0xFF38BDF8),
       OpeningVisualKind.dog => const Color(0xFF22D3EE),
+      OpeningVisualKind.dragon => const Color(0xFFFBBF24),
     };
 
 /// Non-blocking futuristic opening callout overlay rendered over the Othello
