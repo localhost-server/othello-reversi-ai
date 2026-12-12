@@ -603,52 +603,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
-  Widget _openingBadgePill(OthelloOpening op) {
-    final accent = openingAccentColor(op.visual);
-    final emblem = op.emblemAsset;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: accent.withValues(alpha: 0.52), width: 1.0),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (emblem != null)
-            Image.asset(
-              emblem,
-              width: 16,
-              height: 16,
-              fit: BoxFit.contain,
-              gaplessPlayback: true,
-            )
-          else
-            Icon(
-              op.visual == OpeningVisualKind.diagonal
-                  ? Icons.north_east_rounded
-                  : (op.visual == OpeningVisualKind.parallel
-                      ? Icons.drag_handle_rounded
-                      : Icons.turn_right_rounded),
-              size: 14,
-              color: accent,
-            ),
-          const SizedBox(width: 5),
-          Text(
-            op.badgeLabel,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: accent,
-              letterSpacing: 0.2,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final shown = _reviewIndex != null ? _snapshots[_reviewIndex!] : null;
@@ -656,11 +610,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final dispWhite = shown?.white ?? _white;
     final dispTurn = shown?.turn ?? _turn;
     final dispLast = shown?.lastMove ?? _lastMove;
-    final shownOpening = _reviewIndex != null
-        ? (widget.format == GameFormat.xot
-            ? null
-            : detectOpeningForSnapshots(widget.engine, _snapshots, upToIndex: _reviewIndex)?.opening)
-        : _activeOpening;
 
     final bCount = popCount64(dispBlack);
     final wCount = popCount64(dispWhite);
@@ -855,10 +804,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
-                      if (shownOpening != null) ...[
-                        const SizedBox(width: 8),
-                        _openingBadgePill(shownOpening),
-                      ],
                     ],
                   ),
                   const SizedBox(height: 10),

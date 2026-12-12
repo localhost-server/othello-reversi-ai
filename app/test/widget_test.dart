@@ -851,7 +851,7 @@ void main() {
     expect(replayLookup('f5d6c3d3c4f4c5b3c2')?.name, 'Rose-Bill');
   });
 
-  testWidgets('GameScreen triggers live Perpendicular and Tiger hologram animations and persistent pill',
+  testWidgets('GameScreen triggers live Perpendicular and Tiger hologram animations with no lingering bottom pill',
       (tester) async {
     final engine = createOthelloEngine();
     await tester.pumpWidget(
@@ -881,25 +881,23 @@ void main() {
     await play('F4');
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('PERPENDICULAR OPENING'), findsOneWidget);
-    expect(find.text('Perpendicular Opening'), findsOneWidget);
+    expect(find.text('Perpendicular Opening'), findsNothing); // No bottom pill!
 
     // Mid-animation, taps must be held so the next move cannot cut off the opening animation.
     await play('C3');
     expect(find.text('TIGER CATEGORY OPENING'), findsNothing);
     expect(find.text('PERPENDICULAR OPENING'), findsOneWidget);
 
-    // Let opening banner & hold (1550+60ms) settle cleanly.
+    // Let opening banner & hold (1550+60ms) settle cleanly -> nothing remains on screen.
     await tester.pump(const Duration(milliseconds: 1450));
     expect(find.text('PERPENDICULAR OPENING'), findsNothing);
-    expect(find.text('Perpendicular Opening'), findsOneWidget);
+    expect(find.text('Perpendicular Opening'), findsNothing);
 
-    // Continue canonical Tiger (transpose of f5d6c3d3c4 under E6->F5 main-diagonal mirror: E6 F4 C3 C4 D3)
+    // Continue canonical Tiger (E6 F4 C3 C4 D3)
     await play('C3'); // Tiger Category
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('TIGER CATEGORY OPENING'), findsOneWidget);
-    expect(find.text('Perpendicular · Tiger Category'), findsOneWidget);
 
-    // Wait for Tiger Category opening hold to finish before next move plays.
     await tester.pump(const Duration(milliseconds: 1450));
     expect(find.text('TIGER CATEGORY OPENING'), findsNothing);
 
@@ -907,11 +905,9 @@ void main() {
     await play('D3'); // Tiger!
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('TIGER OPENING'), findsOneWidget);
-    expect(find.text('Perpendicular · Tiger'), findsOneWidget);
 
-    // Wait for bounded animation controller to finish cleanly.
     await tester.pump(const Duration(milliseconds: 1650));
     expect(find.text('TIGER OPENING'), findsNothing);
-    expect(find.text('Perpendicular · Tiger'), findsOneWidget);
+    expect(find.text('Perpendicular · Tiger'), findsNothing);
   });
 }

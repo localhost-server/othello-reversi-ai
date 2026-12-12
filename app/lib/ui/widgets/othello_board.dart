@@ -19,7 +19,6 @@ enum BoardFxKind {
   hyperBeam,
   diagonalSlash,
   crossfire,
-  megaFlip,
   comebackSurge,
   bonusTurn,
   perfectDraw,
@@ -327,20 +326,7 @@ List<BoardSpecialFx> detectBoardFxSequence({
     ));
   }
 
-  // 7. Mega Flip (6+ discs flipped in a single move)
-  if (flipCount >= 6) {
-    seq.add(BoardSpecialFx(
-      kind: BoardFxKind.megaFlip,
-      originSq: moveSq,
-      isBlackMover: blackMoved,
-      flippedMask: flippedMask,
-      label: '+$flipCount MEGA FLIP!',
-      flipCount: flipCount,
-      durationMs: 1050,
-    ));
-  }
-
-  // 8. End-of-game Finale (Perfect Draw / Victory / Defeat / 2P Winner)
+  // 7. End-of-game Finale (Perfect Draw / Victory / Defeat / 2P Winner)
   if (gameFinished) {
     final bCount = popCount64(newBlack);
     final wCount = popCount64(newWhite);
@@ -892,7 +878,6 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
           rate: fx.kind == BoardFxKind.fortress ? 1.08 : 1.0,
         );
       case BoardFxKind.crossfire:
-      case BoardFxKind.megaFlip:
       case BoardFxKind.comebackSurge:
         if (playPlaceSound) SoundEffects.play('place', volume: 0.75);
         SoundEffects.play('surge', volume: 0.88);
@@ -1811,35 +1796,6 @@ class _SpecialEventFxPainter extends CustomPainter {
         );
       }
       _drawParticleSparks(canvas, currentEnd, cell, edgeColor, Colors.white, 14, 2.2, fade);
-    } else if (fx.kind == BoardFxKind.megaFlip) {
-      final ease = Curves.easeOutQuart.transform(t);
-      canvas.drawCircle(
-        origin,
-        cell * (0.5 + 4.1 * ease),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.8 * fade
-          ..color = spec.primaryAccent.withValues(alpha: 0.88 * fade)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-      );
-      canvas.drawCircle(
-        origin,
-        cell * (0.3 + 2.6 * ease),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4 * fade
-          ..color = spec.secondaryAccent.withValues(alpha: 0.82 * fade),
-      );
-      _drawParticleSparks(
-        canvas,
-        origin,
-        cell,
-        spec.primaryAccent,
-        spec.secondaryAccent,
-        20,
-        3.4,
-        fade,
-      );
     } else if (fx.kind == BoardFxKind.fourCornerCrown) {
       final gold = const Color(0xFFFFD166);
       final ease = Curves.easeOutCubic.transform(t);
