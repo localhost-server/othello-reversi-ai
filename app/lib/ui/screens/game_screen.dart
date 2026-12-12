@@ -483,6 +483,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _lastMove = sq;
 
     var forcedPass = false;
+    String? pendingPassBanner;
+    String? pendingPassStatus;
     var nextTurn = _turn.opposite;
     final nextMe = nextTurn == PlayerColor.black ? _black : _white;
     final nextOpp = nextTurn == PlayerColor.black ? _white : _black;
@@ -496,12 +498,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         final passedWho = widget.mode == MatchMode.vsCpu
             ? (nextTurn == widget.humanColor ? 'You' : 'AI')
             : nextTurn.label;
-        _passBanner = '$passedWho (${nextTurn.label}) has no legal moves';
-        _statusNote = 'Pass! $passedWho (${nextTurn.label}) has no legal moves';
+        pendingPassBanner = '$passedWho (${nextTurn.label}) has no legal moves';
+        pendingPassStatus = 'Pass! $passedWho (${nextTurn.label}) has no legal moves';
         nextTurn = _turn;
         forcedPass = true;
-        _holdingPass = true;
-        SoundEffects.play('pass', volume: 0.78);
       }
     } else {
       _statusNote = '';
@@ -563,6 +563,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
       void continueTurn() {
         if (forcedPass) {
+          _holdingPass = true;
+          _passBanner = pendingPassBanner;
+          _statusNote = pendingPassStatus ?? '';
+          SoundEffects.play('pass', volume: 0.78);
           _passTimer?.cancel();
           _passTimer = Timer(widget.passHoldDuration, () {
             if (!mounted || _finished) return;
@@ -579,16 +583,17 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         }
       }
 
-      if (!forcedPass && totalHoldMs > 0) {
-        // Freeze both clocks & hold the next player's turn until EVERY combo & opening animation finishes.
+      if (totalHoldMs > 0) {
+        // Freeze both clocks & hold the next player's turn (and any forced PASS banner!)
+        // until EVERY milestone combo & opening hologram animation finishes completely.
         _holdingFx = true;
         _fxHoldTimer?.cancel();
         _fxHoldTimer = Timer(Duration(milliseconds: totalHoldMs + 60), () {
           if (!mounted || _finished) return;
           setState(() {
             _holdingFx = false;
+            continueTurn();
           });
-          continueTurn();
         });
       } else {
         continueTurn();

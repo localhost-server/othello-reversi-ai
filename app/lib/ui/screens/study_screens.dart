@@ -610,6 +610,8 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
 
     final isMistake = bestVal >= 500000 && chosenVal < 500000;
 
+    final prevBlack = _black;
+    final prevWhite = _white;
     setState(() {
       _snapshots.add((
         black: _black,
@@ -636,11 +638,21 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
       _lastMove = sq;
       _lastMoveWasUser = true;
       _scores = null;
-      _advanceTurn();
+      final userFxHoldMs = totalBlockingFxMs(
+        detectBoardFxSequence(
+          oldBlack: prevBlack,
+          oldWhite: prevWhite,
+          newBlack: _black,
+          newWhite: _white,
+          moveSq: sq,
+          gameFinished: false,
+        ),
+      );
+      _advanceTurn(fxHoldMs: userFxHoldMs);
     });
   }
 
-  void _advanceTurn() {
+  void _advanceTurn({int fxHoldMs = 0}) {
     final next = _turn.opposite;
     final me = next == PlayerColor.black ? _black : _white;
     final opp = next == PlayerColor.black ? _white : _black;
@@ -649,20 +661,35 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
         _finishPuzzle();
         return;
       }
-      _holdingPass = true;
-      _passBanner = '${next.label} has no legal moves';
-      _message = 'Pass! ${next.label} has no legal moves.';
-      SoundEffects.play('pass', volume: 0.78);
-      _passTimer?.cancel();
-      _passTimer = Timer(widget.passHoldDuration, () {
-        if (!mounted || _finished) return;
-        setState(() {
-          _holdingPass = false;
-          _passBanner = null;
-          _turn = next.opposite;
-          _continueAfterTurnSet();
+      void showPass() {
+        _holdingPass = true;
+        _passBanner = '${next.label} has no legal moves';
+        _message = 'Pass! ${next.label} has no legal moves.';
+        SoundEffects.play('pass', volume: 0.78);
+        _passTimer?.cancel();
+        _passTimer = Timer(widget.passHoldDuration, () {
+          if (!mounted || _finished) return;
+          setState(() {
+            _holdingPass = false;
+            _passBanner = null;
+            _turn = next.opposite;
+            _continueAfterTurnSet();
+          });
         });
-      });
+      }
+      if (fxHoldMs > 0) {
+        _holdingFx = true;
+        _fxHoldTimer?.cancel();
+        _fxHoldTimer = Timer(Duration(milliseconds: fxHoldMs + 60), () {
+          if (!mounted || _finished) return;
+          setState(() {
+            _holdingFx = false;
+            showPass();
+          });
+        });
+      } else {
+        showPass();
+      }
       return;
     }
     _turn = next;

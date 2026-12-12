@@ -212,13 +212,19 @@ void main() {
     await tester.pump();
     await tester.tap(cells.at(bestRes.bestMove));
     await tester.pump();
-    // Wait for 1-second AI reply (or 1-second PASS banner) in Practice mode
-    if (find.text('PASS').evaluate().isNotEmpty) {
-      await tester.pump(const Duration(milliseconds: 1100));
-    } else if (find.textContaining('AI replying').evaluate().isNotEmpty) {
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.textContaining('AI replying'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 600));
+    // Wait for any milestone FX hold + 1-second AI reply (or 1-second PASS banner) in Practice mode
+    for (var step = 0; step < 3; step++) {
+      if (find.text('PASS').evaluate().isNotEmpty) {
+        await tester.pump(const Duration(milliseconds: 1100));
+      } else if (find.textContaining('AI replying').evaluate().isNotEmpty) {
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.textContaining('AI replying'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 600));
+      } else if (find.textContaining('Solved!').evaluate().isEmpty) {
+        await tester.pump(const Duration(milliseconds: 1400));
+      } else {
+        break;
+      }
     }
     if (find.textContaining('Solved!').evaluate().isEmpty) {
       final otherEmpty = List<int>.generate(64, (i) => i).firstWhere(
@@ -333,6 +339,18 @@ void main() {
     } else if (find.textContaining('AI replying').evaluate().isNotEmpty) {
       await tester.pump(const Duration(milliseconds: 1100));
     }
+    // Wait for any milestone FX hold + PASS / AI reply before final forced move.
+    for (var step = 0; step < 3; step++) {
+      if (find.text('PASS').evaluate().isNotEmpty) {
+        await tester.pump(const Duration(milliseconds: 1100));
+      } else if (find.textContaining('AI replying').evaluate().isNotEmpty) {
+        await tester.pump(const Duration(milliseconds: 1100));
+      } else if (find.textContaining('Solved!').evaluate().isEmpty) {
+        await tester.pump(const Duration(milliseconds: 1400));
+      } else {
+        break;
+      }
+    }
     // If opponent passes with 1 empty square left, play the final forced move.
     if (find.textContaining('Solved!').evaluate().isEmpty) {
       await tester.ensureVisible(cells.at(losingSq));
@@ -363,7 +381,19 @@ void main() {
         final sq = legal.bitLength - 1;
         legal &= ~(BigInt.one << sq);
         final app = engine.applyMove(me, opp, sq);
-        if (engine.legalMoves(app.nextOpp, app.nextMe) == BigInt.zero &&
+        final nextB = st.turn == PlayerColor.black ? app.nextMe : app.nextOpp;
+        final nextW = st.turn == PlayerColor.black ? app.nextOpp : app.nextMe;
+        final hasMilestone = totalBlockingFxMs(detectBoardFxSequence(
+              oldBlack: st.black,
+              oldWhite: st.white,
+              newBlack: nextB,
+              newWhite: nextW,
+              moveSq: sq,
+              gameFinished: false,
+            )) >
+            0;
+        if (!hasMilestone &&
+            engine.legalMoves(app.nextOpp, app.nextMe) == BigInt.zero &&
             engine.legalMoves(app.nextMe, app.nextOpp) != BigInt.zero) {
           passState = st;
           passMoveSq = sq;
@@ -909,5 +939,62 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1650));
     expect(find.text('TIGER OPENING'), findsNothing);
     expect(find.text('Perpendicular · Tiger'), findsNothing);
+  });
+
+  testWidgets('PASS banner waits strictly until Hyper Beam animation finishes before appearing',
+      (tester) async {
+    final engine = createOthelloEngine();
+    // Row 4 (r=3: sq 24..31) and Col D (c=3: sq 3,11,19,27,35,43,51,59) intersect at D4 (sq 27).
+    // Top row A1..F1 (sq 0..5) are Black and G1(6) is White with H1(7) empty:
+    // White has 0 legal moves (G1 only borders Black on F1..A1 hitting the edge),
+    // while Black still has a legal move at H1(7) -> triggers BOTH HYPER BEAM! and forced PASS!
+    BigInt black = bitAt(24) | bitAt(25) | bitAt(28) | bitAt(29) | bitAt(30) | bitAt(31) |
+        bitAt(3) | bitAt(11) | bitAt(35) | bitAt(43) | bitAt(51) | bitAt(59) |
+        bitAt(0) | bitAt(1) | bitAt(2) | bitAt(4) | bitAt(5);
+    BigInt white = bitAt(26) | bitAt(19) | bitAt(6);
+    // Verify Black at D4(27) flips C4+D3, leaving White with 0 legal moves and Black with legal moves.
+    final app = engine.applyMove(black, white, 27);
+    expect(app.flips != BigInt.zero, isTrue);
+    expect(engine.legalMoves(app.nextOpp, app.nextMe), BigInt.zero);
+    expect(engine.legalMoves(app.nextMe, app.nextOpp) != BigInt.zero, isTrue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.passAndPlay,
+          format: GameFormat.standard5m,
+          initialBlack: black,
+          initialWhite: white,
+          initialTurn: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(27));
+    await tester.pump();
+    await tester.tap(cells.at(27));
+    await tester.pump();
+
+    // During HYPER BEAM! (1450ms), PASS must NOT appear behind or on top of it!
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('HYPER BEAM!'), findsOneWidget);
+    expect(find.text('PASS'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.text('HYPER BEAM!'), findsOneWidget);
+    expect(find.text('PASS'), findsNothing);
+
+    // Strictly AFTER Hyper Beam finishes (1450+60ms), PASS appears cleanly!
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('HYPER BEAM!'), findsNothing);
+    expect(find.text('PASS'), findsOneWidget);
+
+    // PASS clears cleanly after 1 second.
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.text('PASS'), findsNothing);
   });
 }
