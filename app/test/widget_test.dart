@@ -910,6 +910,9 @@ void main() {
     expect(replayLookup('f5d6c6')?.name, 'Wild Rabbit Category');
     expect(replayLookup('f5d6c5f4d3')?.name, 'Horse');
     expect(replayLookup('c4c5d6c3e6')?.name, 'Mouse');
+    // Move-5 Shrimp (Ebi): f5 d6 c3 d3 c6 == c4 e3 f6 e6 f3
+    expect(replayLookup('f5d6c3d3c6')?.name, 'Shrimp');
+    expect(replayLookup('c4e3f6e6f3')?.name, 'Shrimp');
     // Tiger transposition (moves 3 & 5 swapped: f5 d6 c4 d3 c3 == Tiger)
     expect(replayLookup('f5d6c4d3c3')?.name, 'Tiger');
     // Cow, Buffalo, Rose-Bill, Snake

@@ -45,6 +45,8 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFF06B6D4), secondary: const Color(0xFFFB7185), hueDeg: 175);
     case 'Fuujin':
       return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF38BDF8), hueDeg: 115);
+    case 'Shrimp':
+      return (primary: const Color(0xFFFB7185), secondary: const Color(0xFF22D3EE), hueDeg: 0);
     case 'Tiger':
       return (primary: const Color(0xFFFF4D4F), secondary: const Color(0xFFFFD166), hueDeg: -20);
     case 'Stephenson':
@@ -187,6 +189,7 @@ Color openingAccentColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.rocket => const Color(0xFFF59E0B),
       OpeningVisualKind.dog => const Color(0xFFFB923C),
       OpeningVisualKind.dragon => const Color(0xFFEF4444),
+      OpeningVisualKind.shrimp => const Color(0xFFFB7185),
     };
 
 Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
@@ -204,6 +207,7 @@ Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.rocket => const Color(0xFF38BDF8),
       OpeningVisualKind.dog => const Color(0xFF22D3EE),
       OpeningVisualKind.dragon => const Color(0xFFFBBF24),
+      OpeningVisualKind.shrimp => const Color(0xFF22D3EE),
     };
 
 /// Non-blocking futuristic opening callout overlay rendered over the Othello
