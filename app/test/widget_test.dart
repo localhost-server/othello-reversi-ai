@@ -46,16 +46,16 @@ void main() {
     }
   });
 
-  testWidgets('Othello Pro renders vs Rust AI screen and navigates to Practice', (tester) async {
+  testWidgets('Othello Pro renders vs AI screen and navigates to Practice', (tester) async {
     final engine = createOthelloEngine();
     await tester.pumpWidget(OthelloProApp(engine: engine));
 
-    expect(find.text('Player vs Unbeatable Rust AI'), findsOneWidget);
+    expect(find.text('Player vs AI'), findsOneWidget);
+    expect(find.textContaining('Rust'), findsNothing);
     expect(find.text('Omni'), findsOneWidget);
     expect(find.text('Unbeatable v2'), findsOneWidget);
     expect(find.text('Unbeatable v1'), findsOneWidget);
     expect(find.text('Start Match vs AI'), findsOneWidget);
-    expect(find.text('Rust FFI'), findsNothing);
     expect(find.text('Seedling'), findsNothing);
     expect(find.text('Greedy'), findsNothing);
     expect(find.text('Novice'), findsNothing);
@@ -66,7 +66,7 @@ void main() {
     expect(find.text('Interactive Strategy Lessons'), findsOneWidget);
     expect(find.text('1. Corners & X-Squares'), findsOneWidget);
 
-    await tester.tap(find.text('vs Rust AI'));
+    await tester.tap(find.text('vs AI'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Club'), 200);
     await tester.tap(find.text('Club'));
@@ -75,7 +75,7 @@ void main() {
     expect(find.text('Undo'), findsOneWidget);
 
     // Opponent score card sits above board; player's score card sits below board.
-    final oppDy = tester.getTopLeft(find.textContaining('Rust AI (')).dy;
+    final oppDy = tester.getTopLeft(find.textContaining('AI (')).dy;
     final boardDy = tester.getTopLeft(find.byType(OthelloBoardWidget)).dy;
     final youDy = tester.getTopLeft(find.textContaining('You (')).dy;
     expect(oppDy, lessThan(boardDy));
@@ -280,7 +280,7 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('Time:'), findsNothing);
-    final aiTopY = tester.getTopLeft(find.textContaining('Rust AI')).dy;
+    final aiTopY = tester.getTopLeft(find.textContaining('AI (')).dy;
     final boardTopY = tester.getTopLeft(find.byType(OthelloBoardWidget)).dy;
     final youTopY = tester.getTopLeft(find.textContaining('You (')).dy;
     expect(aiTopY, lessThan(boardTopY));
@@ -424,13 +424,13 @@ void main() {
 
     // AI should still be holding at 400ms (0.75s gap) before replying.
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Rust Engine thinking...'), findsOneWidget);
+    expect(find.text('AI thinking...'), findsOneWidget);
 
     // After 0.75s gap completes, AI plays and White's 1.5s clock ticked down to 0:01 while Black remains 0:02.
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pump();
-    expect(find.text('Rust Engine thinking...'), findsNothing);
+    expect(find.text('AI thinking...'), findsNothing);
     expect(find.text('4 discs'), findsNothing); // Both moves (human + AI) updated disc counts.
     expect(find.text('0:01'), findsOneWidget); // White deducted 0.5s -> 1.0s (0:01)
     expect(find.text('0:02'), findsOneWidget); // Black still has 1.5s (0:02)

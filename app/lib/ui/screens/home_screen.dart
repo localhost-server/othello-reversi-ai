@@ -40,7 +40,7 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.smart_toy), label: 'vs Rust AI'),
+          NavigationDestination(icon: Icon(Icons.smart_toy), label: 'vs AI'),
           NavigationDestination(icon: Icon(Icons.school), label: 'Practice'),
           NavigationDestination(icon: Icon(Icons.settings), label: 'Settings'),
         ],
@@ -99,7 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Player vs Unbeatable Rust AI',
+                      'Player vs AI',
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 6),
@@ -238,7 +238,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        const Text('Complete Endgame Problem Sets (2–12 Empties, Rust Verified)',
+        const Text('Complete Endgame Problem Sets (2–12 Empties, Solver Verified)',
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         ...kEndgameTiers.map(

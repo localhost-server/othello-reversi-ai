@@ -462,7 +462,7 @@ class _GameScreenState extends State<GameScreen> {
         _statusNote = 'Game complete';
       } else {
         final passedWho = widget.mode == MatchMode.vsCpu
-            ? (nextTurn == widget.humanColor ? 'You' : 'Rust AI')
+            ? (nextTurn == widget.humanColor ? 'You' : 'AI')
             : nextTurn.label;
         _passBanner = '$passedWho (${nextTurn.label}) has no legal moves';
         _statusNote = 'Pass! $passedWho (${nextTurn.label}) has no legal moves';
@@ -725,7 +725,7 @@ class _GameScreenState extends State<GameScreen> {
                           _finished
                               ? resultText
                               : (_cpuThinking
-                                  ? 'Rust Engine thinking...'
+                                  ? 'AI thinking...'
                                   : (_statusNote.isNotEmpty
                                       ? _statusNote
                                       : '${dispTurn.label} to move')),
@@ -738,8 +738,8 @@ class _GameScreenState extends State<GameScreen> {
                       if (_lastNodes > 0)
                         Text(
                           _lastExact
-                              ? '${widget.engine.backendName.contains("Rust") ? "Rust" : "Dart"} · EXACT d=$_lastDepth'
-                              : '${widget.engine.backendName.contains("Rust") ? "Rust" : "Dart"} · d=$_lastDepth · ${_lastNodes}n',
+                              ? 'EXACT · d=$_lastDepth'
+                              : 'd=$_lastDepth · ${_lastNodes}n',
                           style: const TextStyle(fontSize: 11, color: Colors.white54),
                         ),
                     ],
@@ -874,7 +874,7 @@ class _GameScreenState extends State<GameScreen> {
         : widget.humanColor == PlayerColor.white;
     final topColor = topIsBlack ? PlayerColor.black : PlayerColor.white;
     final title = switch (widget.mode) {
-      MatchMode.vsCpu => 'Rust AI (${topColor.label})',
+      MatchMode.vsCpu => 'AI (${topColor.label})',
       MatchMode.online => 'Opponent (${topColor.label})',
       MatchMode.passAndPlay => 'Player 2 (${topColor.label})',
     };

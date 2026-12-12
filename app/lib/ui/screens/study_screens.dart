@@ -237,7 +237,7 @@ class _LessonRunnerScreenState extends State<LessonRunnerScreen> {
                       Text(step.body, style: const TextStyle(color: Colors.white70, height: 1.35)),
                       const SizedBox(height: 10),
                       _practicePlayerCard(
-                        title: 'Rust AI (${_turn.opposite.label})',
+                        title: 'AI (${_turn.opposite.label})',
                         count: _turn.opposite == PlayerColor.black
                             ? popCount64(_black)
                             : popCount64(_white),
@@ -759,7 +759,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: _practicePlayerCard(
-                    title: 'Rust AI (${_solverColor.opposite.label})',
+                    title: 'AI (${_solverColor.opposite.label})',
                     count: _solverColor.opposite == PlayerColor.black
                         ? popCount64(_black)
                         : popCount64(_white),

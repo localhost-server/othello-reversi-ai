@@ -518,7 +518,7 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
                             style: TextStyle(fontWeight: FontWeight.w700),
                           ),
                           subtitle: const Text(
-                            'Othello Reversi AI v1.0.0 · GNU GPLv3 · Pure-Rust Omni Neural Engine + Flutter',
+                            'Othello Reversi AI v1.0.0 · GNU GPLv3 · Omni Neural Engine',
                             style: TextStyle(fontSize: 12),
                           ),
                           trailing: const Icon(Icons.open_in_new, size: 18),
