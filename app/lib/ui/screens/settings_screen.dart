@@ -31,6 +31,7 @@ class SettingsStudioView extends StatefulWidget {
 
 class _SettingsStudioViewState extends State<SettingsStudioView> {
   BoardSpecialFx? _demoFx;
+  List<BoardSpecialFx>? _demoFxSequence;
   int _demoFxSerial = 0;
 
   static final BigInt _previewBlack =
@@ -71,6 +72,15 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
   void _playDemo(BoardSpecialFx fx) {
     setState(() {
       _demoFx = fx;
+      _demoFxSequence = null;
+      _demoFxSerial++;
+    });
+  }
+
+  void _playDemoCombo(List<BoardSpecialFx> seq) {
+    setState(() {
+      _demoFx = null;
+      _demoFxSequence = seq;
       _demoFxSerial++;
     });
   }
@@ -102,6 +112,7 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
                         interactive: false,
                         onSquareTap: (_) {},
                         demoFx: _demoFx,
+                        demoFxSequence: _demoFxSequence,
                         demoFxSerial: _demoFxSerial,
                       ),
                     ),
@@ -196,6 +207,27 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
                         )),
                         icon: const Icon(Icons.workspace_premium_outlined, size: 16),
                         label: const Text('4-Corner Crown'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _playDemoCombo([
+                          const BoardSpecialFx(
+                            kind: BoardFxKind.cornerCapture,
+                            originSq: 0,
+                            isBlackMover: true,
+                            label: 'CORNER LOCKED!',
+                            durationMs: 1150,
+                          ),
+                          const BoardSpecialFx(
+                            kind: BoardFxKind.fullEdge,
+                            originSq: 0,
+                            isBlackMover: true,
+                            edge: BoardEdge.top,
+                            label: 'EDGE DOMINATED!',
+                            durationMs: 1250,
+                          ),
+                        ]),
+                        icon: const Icon(Icons.layers_outlined, size: 16),
+                        label: const Text('Combo ×2'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => _playDemo(const BoardSpecialFx(

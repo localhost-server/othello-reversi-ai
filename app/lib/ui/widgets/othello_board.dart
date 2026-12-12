@@ -22,6 +22,7 @@ enum BoardFxKind {
   bonusTurn,
   perfectDraw,
   victoryBurst,
+  defeatPulse,
 }
 
 enum BoardEdge { top, bottom, left, right }
@@ -125,41 +126,55 @@ int _countFullEdges(BigInt side) {
   return c;
 }
 
-BoardEdge? _newlyCompletedEdge(BigInt oldSide, BigInt newSide) {
+List<BoardEdge> _newlyCompletedEdges(BigInt oldSide, BigInt newSide) {
   final edges = <(BoardEdge, BigInt)>[
     (BoardEdge.top, _kTopEdgeMask),
     (BoardEdge.bottom, _kBottomEdgeMask),
     (BoardEdge.left, _kLeftEdgeMask),
     (BoardEdge.right, _kRightEdgeMask),
   ];
+  final out = <BoardEdge>[];
   for (final (edge, mask) in edges) {
     if ((oldSide & mask) != mask && (newSide & mask) == mask) {
-      return edge;
+      out.add(edge);
     }
   }
-  return null;
+  return out;
 }
 
-/// Shared pure detector used by both [GameScreen] (to freeze clocks & hold turns)
-/// and [OthelloBoardWidget] (to play the exact matching celebration animation).
-BoardSpecialFx? detectSpecialBoardFx({
+/// Returns the total clock-freeze / turn-hold duration for all blocking
+/// milestone animations in [sequence].
+int totalBlockingFxMs(List<BoardSpecialFx> sequence) {
+  var total = 0;
+  for (final fx in sequence) {
+    if (fx.blocksTurn) total += fx.durationMs;
+  }
+  return total;
+}
+
+/// Shared pure detector returning ALL special milestones achieved on a single
+/// move in sequential combo order, used by both [GameScreen] (for exact total
+/// clock freeze & turn hold) and [OthelloBoardWidget] (to play each animation
+/// one by one).
+List<BoardSpecialFx> detectBoardFxSequence({
   required BigInt oldBlack,
   required BigInt oldWhite,
   required BigInt newBlack,
   required BigInt newWhite,
   required int? moveSq,
   required bool gameFinished,
+  PlayerColor? humanColor,
 }) {
-  if (!AppThemeStore.instance.fxEnabled) return null;
-  if (moveSq == null || moveSq < 0 || moveSq >= 64) return null;
+  if (!AppThemeStore.instance.fxEnabled) return const [];
+  if (moveSq == null || moveSq < 0 || moveSq >= 64) return const [];
 
   final oldTotal = popCount64(oldBlack | oldWhite);
   final newTotal = popCount64(newBlack | newWhite);
-  if (newTotal != oldTotal + 1) return null;
+  if (newTotal != oldTotal + 1) return const [];
 
   final blackMoved = hasBit(newBlack, moveSq) && !hasBit(oldBlack, moveSq);
   final whiteMoved = hasBit(newWhite, moveSq) && !hasBit(oldWhite, moveSq);
-  if (!blackMoved && !whiteMoved) return null;
+  if (!blackMoved && !whiteMoved) return const [];
 
   final oldMe = blackMoved ? oldBlack : oldWhite;
   final newMe = blackMoved ? newBlack : newWhite;
@@ -168,36 +183,14 @@ BoardSpecialFx? detectSpecialBoardFx({
   final flippedMask = oldOpp & newMe;
   final flipCount = popCount64(flippedMask);
 
-  if (gameFinished) {
-    final bCount = popCount64(newBlack);
-    final wCount = popCount64(newWhite);
-    if (bCount == wCount) {
-      return BoardSpecialFx(
-        kind: BoardFxKind.perfectDraw,
-        originSq: moveSq,
-        isBlackMover: blackMoved,
-        flippedMask: flippedMask,
-        label: 'PERFECT DRAW $bCount–$wCount!',
-        flipCount: flipCount,
-        durationMs: 1450,
-      );
-    }
-    final isWipeout = newOpp == BigInt.zero;
-    return BoardSpecialFx(
-      kind: BoardFxKind.victoryBurst,
-      originSq: moveSq,
-      isBlackMover: bCount > wCount,
-      flippedMask: flippedMask,
-      label: isWipeout ? 'TOTAL WIPEOUT!' : 'VICTORY!',
-      flipCount: flipCount,
-      durationMs: 1450,
-    );
-  }
+  final seq = <BoardSpecialFx>[];
 
-  // 4-Corner Crown: claiming all 4 corners (A1, H1, A8, H8)
-  if ((oldMe & _kAllCornersMask) != _kAllCornersMask &&
-      (newMe & _kAllCornersMask) == _kAllCornersMask) {
-    return BoardSpecialFx(
+  // 1. Corner milestone (4-Corner Crown / Trap Punished / Corner Locked)
+  final gotAll4Corners = (oldMe & _kAllCornersMask) != _kAllCornersMask &&
+      (newMe & _kAllCornersMask) == _kAllCornersMask;
+  final isCorner = moveSq == 0 || moveSq == 7 || moveSq == 56 || moveSq == 63;
+  if (gotAll4Corners) {
+    seq.add(BoardSpecialFx(
       kind: BoardFxKind.fourCornerCrown,
       originSq: moveSq,
       isBlackMover: blackMoved,
@@ -205,86 +198,8 @@ BoardSpecialFx? detectSpecialBoardFx({
       label: '4-CORNER CROWN!',
       flipCount: flipCount,
       durationMs: 1450,
-    );
-  }
-
-  final completedEdge = _newlyCompletedEdge(oldMe, newMe);
-  if (completedEdge != null) {
-    final totalEdges = _countFullEdges(newMe);
-    if (totalEdges >= 2) {
-      return BoardSpecialFx(
-        kind: BoardFxKind.fortress,
-        originSq: moveSq,
-        isBlackMover: blackMoved,
-        flippedMask: flippedMask,
-        edge: completedEdge,
-        label: 'FORTRESS LOCKED!',
-        flipCount: flipCount,
-        durationMs: 1350,
-      );
-    }
-    return BoardSpecialFx(
-      kind: BoardFxKind.fullEdge,
-      originSq: moveSq,
-      isBlackMover: blackMoved,
-      flippedMask: flippedMask,
-      edge: completedEdge,
-      label: 'EDGE DOMINATED!',
-      flipCount: flipCount,
-      durationMs: 1250,
-    );
-  }
-
-  // Interior end-to-end horizontal row (2..7) and/or vertical column (B..G) completed!
-  final completedRow = _newlyCompletedInteriorRow(oldMe, newMe);
-  final completedCol = _newlyCompletedInteriorCol(oldMe, newMe);
-  if (completedRow != null && completedCol != null) {
-    return BoardSpecialFx(
-      kind: BoardFxKind.hyperBeam,
-      originSq: moveSq,
-      isBlackMover: blackMoved,
-      flippedMask: flippedMask,
-      crossRow: completedRow,
-      crossCol: completedCol,
-      label: 'HYPER BEAM!',
-      flipCount: flipCount,
-      durationMs: 1450,
-    );
-  }
-  if (completedRow != null || completedCol != null) {
-    return BoardSpecialFx(
-      kind: BoardFxKind.powerLine,
-      originSq: moveSq,
-      isBlackMover: blackMoved,
-      flippedMask: flippedMask,
-      lineIsRow: completedRow != null,
-      lineIndex: completedRow ?? completedCol!,
-      label: 'BOARD SPLIT!',
-      flipCount: flipCount,
-      durationMs: 1250,
-    );
-  }
-
-  // Full 8-square Main or Anti-Diagonal secured!
-  final newMainDiag = (oldMe & _kMainDiagMask) != _kMainDiagMask &&
-      (newMe & _kMainDiagMask) == _kMainDiagMask;
-  final newAntiDiag = (oldMe & _kAntiDiagMask) != _kAntiDiagMask &&
-      (newMe & _kAntiDiagMask) == _kAntiDiagMask;
-  if (newMainDiag || newAntiDiag) {
-    return BoardSpecialFx(
-      kind: BoardFxKind.diagonalSlash,
-      originSq: moveSq,
-      isBlackMover: blackMoved,
-      flippedMask: flippedMask,
-      isMainDiag: newMainDiag,
-      label: 'DIAGONAL SLASH!',
-      flipCount: flipCount,
-      durationMs: 1250,
-    );
-  }
-
-  final isCorner = moveSq == 0 || moveSq == 7 || moveSq == 56 || moveSq == 63;
-  if (isCorner) {
+    ));
+  } else if (isCorner) {
     final adjX = switch (moveSq) {
       0 => 9,
       7 => 14,
@@ -292,46 +207,114 @@ BoardSpecialFx? detectSpecialBoardFx({
       _ => 54,
     };
     final punishedTrap = hasBit(oldOpp, adjX);
-    if (punishedTrap) {
-      return BoardSpecialFx(
-        kind: BoardFxKind.trapPunished,
-        originSq: moveSq,
-        isBlackMover: blackMoved,
-        flippedMask: flippedMask,
-        label: 'TRAP PUNISHED!',
-        flipCount: flipCount,
-        durationMs: 1250,
-      );
-    }
-    return BoardSpecialFx(
-      kind: BoardFxKind.cornerCapture,
+    seq.add(BoardSpecialFx(
+      kind: punishedTrap ? BoardFxKind.trapPunished : BoardFxKind.cornerCapture,
       originSq: moveSq,
       isBlackMover: blackMoved,
       flippedMask: flippedMask,
-      label: 'CORNER LOCKED!',
+      label: punishedTrap ? 'TRAP PUNISHED!' : 'CORNER LOCKED!',
       flipCount: flipCount,
-      durationMs: 1150,
-    );
+      durationMs: punishedTrap ? 1250 : 1150,
+    ));
   }
 
-  // Comeback Surge: trailing by >= 8 discs and flipping straight into the lead!
+  // 2. Full Edge(s) milestone (even if a corner move completes 2 edges at once!)
+  final completedEdges = _newlyCompletedEdges(oldMe, newMe);
+  if (completedEdges.isNotEmpty) {
+    final totalEdges = _countFullEdges(newMe);
+    for (var i = 0; i < completedEdges.length; i++) {
+      final isFortress = totalEdges >= 2 && i == completedEdges.length - 1;
+      seq.add(BoardSpecialFx(
+        kind: isFortress ? BoardFxKind.fortress : BoardFxKind.fullEdge,
+        originSq: moveSq,
+        isBlackMover: blackMoved,
+        flippedMask: seq.isEmpty ? flippedMask : null,
+        edge: completedEdges[i],
+        label: isFortress ? 'FORTRESS LOCKED!' : 'EDGE DOMINATED!',
+        flipCount: flipCount,
+        durationMs: isFortress ? 1350 : 1250,
+      ));
+    }
+  }
+
+  // 3. Interior end-to-end horizontal row (2..7) and/or vertical column (B..G)
+  final completedRow = _newlyCompletedInteriorRow(oldMe, newMe);
+  final completedCol = _newlyCompletedInteriorCol(oldMe, newMe);
+  if (completedRow != null && completedCol != null) {
+    seq.add(BoardSpecialFx(
+      kind: BoardFxKind.hyperBeam,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: seq.isEmpty ? flippedMask : null,
+      crossRow: completedRow,
+      crossCol: completedCol,
+      label: 'HYPER BEAM!',
+      flipCount: flipCount,
+      durationMs: 1450,
+    ));
+  } else if (completedRow != null || completedCol != null) {
+    seq.add(BoardSpecialFx(
+      kind: BoardFxKind.powerLine,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: seq.isEmpty ? flippedMask : null,
+      lineIsRow: completedRow != null,
+      lineIndex: completedRow ?? completedCol!,
+      label: 'BOARD SPLIT!',
+      flipCount: flipCount,
+      durationMs: 1250,
+    ));
+  }
+
+  // 4. Full 8-square Main and/or Anti-Diagonal secured
+  final newMainDiag = (oldMe & _kMainDiagMask) != _kMainDiagMask &&
+      (newMe & _kMainDiagMask) == _kMainDiagMask;
+  final newAntiDiag = (oldMe & _kAntiDiagMask) != _kAntiDiagMask &&
+      (newMe & _kAntiDiagMask) == _kAntiDiagMask;
+  if (newMainDiag) {
+    seq.add(BoardSpecialFx(
+      kind: BoardFxKind.diagonalSlash,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: seq.isEmpty ? flippedMask : null,
+      isMainDiag: true,
+      label: 'DIAGONAL SLASH!',
+      flipCount: flipCount,
+      durationMs: 1250,
+    ));
+  }
+  if (newAntiDiag) {
+    seq.add(BoardSpecialFx(
+      kind: BoardFxKind.diagonalSlash,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: seq.isEmpty ? flippedMask : null,
+      isMainDiag: false,
+      label: 'DIAGONAL SLASH!',
+      flipCount: flipCount,
+      durationMs: 1250,
+    ));
+  }
+
+  // 5. Comeback Surge (trailing by >= 8 discs and flipping straight into the lead)
   final oldDiff = popCount64(oldMe) - popCount64(oldOpp);
   final newDiff = popCount64(newMe) - popCount64(newOpp);
   if (oldDiff <= -8 && newDiff > 0) {
-    return BoardSpecialFx(
+    seq.add(BoardSpecialFx(
       kind: BoardFxKind.comebackSurge,
       originSq: moveSq,
       isBlackMover: blackMoved,
-      flippedMask: flippedMask,
+      flippedMask: seq.isEmpty ? flippedMask : null,
       label: 'COMEBACK SURGE!',
       flipCount: flipCount,
       durationMs: 1200,
-    );
+    ));
   }
 
-  // Crossfire: flipping discs across 3 or more distinct compass lines at once!
-  if (_countFlippedDirections(moveSq, flippedMask) >= 3) {
-    return BoardSpecialFx(
+  // 6. Crossfire (3+ distinct compass lines flipped simultaneously; Hyper Beam supersedes it)
+  final hasHyperBeam = seq.any((f) => f.kind == BoardFxKind.hyperBeam);
+  if (!hasHyperBeam && _countFlippedDirections(moveSq, flippedMask) >= 3) {
+    seq.add(BoardSpecialFx(
       kind: BoardFxKind.crossfire,
       originSq: moveSq,
       isBlackMover: blackMoved,
@@ -339,11 +322,12 @@ BoardSpecialFx? detectSpecialBoardFx({
       label: 'CROSSFIRE!',
       flipCount: flipCount,
       durationMs: 1100,
-    );
+    ));
   }
 
+  // 7. Mega Flip (6+ discs flipped in a single move)
   if (flipCount >= 6) {
-    return BoardSpecialFx(
+    seq.add(BoardSpecialFx(
       kind: BoardFxKind.megaFlip,
       originSq: moveSq,
       isBlackMover: blackMoved,
@@ -351,20 +335,73 @@ BoardSpecialFx? detectSpecialBoardFx({
       label: '+$flipCount MEGA FLIP!',
       flipCount: flipCount,
       durationMs: 1050,
-    );
+    ));
   }
 
-  if (flipCount > 0) {
-    return BoardSpecialFx(
+  // 8. End-of-game Finale (Perfect Draw / Victory / Defeat / 2P Winner)
+  if (gameFinished) {
+    final bCount = popCount64(newBlack);
+    final wCount = popCount64(newWhite);
+    if (bCount == wCount) {
+      seq.add(BoardSpecialFx(
+        kind: BoardFxKind.perfectDraw,
+        originSq: moveSq,
+        isBlackMover: blackMoved,
+        label: 'PERFECT DRAW $bCount–$wCount!',
+        flipCount: flipCount,
+        durationMs: 1450,
+      ));
+    } else if (humanColor != null) {
+      final blackWon = bCount > wCount;
+      final humanWon = (humanColor == PlayerColor.black && blackWon) ||
+          (humanColor == PlayerColor.white && !blackWon);
+      if (humanWon) {
+        final isWipeout = (humanColor == PlayerColor.black ? wCount : bCount) == 0;
+        seq.add(BoardSpecialFx(
+          kind: BoardFxKind.victoryBurst,
+          originSq: moveSq,
+          isBlackMover: blackWon,
+          label: isWipeout ? 'TOTAL WIPEOUT!' : 'VICTORY!',
+          flipCount: flipCount,
+          durationMs: 1450,
+        ));
+      } else {
+        seq.add(BoardSpecialFx(
+          kind: BoardFxKind.defeatPulse,
+          originSq: moveSq,
+          isBlackMover: blackWon,
+          label: 'DEFEAT',
+          flipCount: flipCount,
+          durationMs: 1350,
+        ));
+      }
+    } else {
+      final blackWon = bCount > wCount;
+      final isWipeout = newOpp == BigInt.zero;
+      seq.add(BoardSpecialFx(
+        kind: BoardFxKind.victoryBurst,
+        originSq: moveSq,
+        isBlackMover: blackWon,
+        label: isWipeout
+            ? 'TOTAL WIPEOUT!'
+            : (blackWon ? 'BLACK WINS!' : 'WHITE WINS!'),
+        flipCount: flipCount,
+        durationMs: 1450,
+      ));
+    }
+  }
+
+  if (seq.isEmpty && flipCount > 0) {
+    seq.add(BoardSpecialFx(
       kind: BoardFxKind.flipGlow,
       originSq: moveSq,
       isBlackMover: blackMoved,
       flippedMask: flippedMask,
       flipCount: flipCount,
       durationMs: 440,
-    );
+    ));
   }
-  return null;
+  return seq;
 }
 
 /// Renders a disc using the active [AppThemeStore] disc theme (or an explicit
@@ -714,8 +751,10 @@ class OthelloBoardWidget extends StatefulWidget {
     this.boardThemeOverride,
     this.discThemeOverride,
     this.demoFx,
+    this.demoFxSequence,
     this.demoFxSerial = 0,
     this.gameFinished = false,
+    this.humanColor,
   });
 
   final BigInt black;
@@ -732,8 +771,10 @@ class OthelloBoardWidget extends StatefulWidget {
   final BoardThemeId? boardThemeOverride;
   final DiscThemeId? discThemeOverride;
   final BoardSpecialFx? demoFx;
+  final List<BoardSpecialFx>? demoFxSequence;
   final int demoFxSerial;
   final bool gameFinished;
+  final PlayerColor? humanColor;
 
   @override
   State<OthelloBoardWidget> createState() => _OthelloBoardWidgetState();
@@ -743,7 +784,10 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
     with TickerProviderStateMixin {
   late final AnimationController _fxController;
   late final AnimationController _flipController;
+  final List<BoardSpecialFx> _fxQueue = [];
   BoardSpecialFx? _activeFx;
+  int _comboTotal = 0;
+  int _comboStep = 0;
   BigInt _animFlippedMask = BigInt.zero;
   int? _animOriginSq;
 
@@ -755,7 +799,19 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
       duration: const Duration(milliseconds: 1150),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
-          setState(() => _activeFx = null);
+          if (_fxQueue.isNotEmpty) {
+            final next = _fxQueue.removeAt(0);
+            setState(() {
+              _comboStep++;
+              _playSingleFx(next, playPlaceSound: false);
+            });
+          } else {
+            setState(() {
+              _activeFx = null;
+              _comboTotal = 0;
+              _comboStep = 0;
+            });
+          }
         }
       });
     _flipController = AnimationController(
@@ -778,14 +834,26 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
     super.dispose();
   }
 
-  void _triggerFx(BoardSpecialFx fx) {
+  void _enqueueFxSequence(List<BoardSpecialFx> seq) {
+    if (seq.isEmpty) return;
+    _fxQueue
+      ..clear()
+      ..addAll(seq.skip(1));
+    _comboTotal = seq.where((f) => f.blocksTurn).length;
+    _comboStep = 1;
+    _playSingleFx(seq.first, playPlaceSound: true);
+  }
+
+  void _playSingleFx(BoardSpecialFx fx, {required bool playPlaceSound}) {
     _activeFx = fx;
     _fxController.duration = Duration(milliseconds: fx.durationMs);
     _fxController.forward(from: 0.0);
 
     switch (fx.kind) {
       case BoardFxKind.flipGlow:
-        SoundEffects.play('place', volume: 0.78, rate: fx.isBlackMover ? 0.96 : 1.05);
+        if (playPlaceSound) {
+          SoundEffects.play('place', volume: 0.78, rate: fx.isBlackMover ? 0.96 : 1.05);
+        }
         if (fx.flipCount > 0) {
           final rate = (0.95 + (fx.flipCount.clamp(1, 6) * 0.045)).clamp(0.95, 1.25);
           SoundEffects.play('flip', volume: 0.55, rate: rate);
@@ -793,28 +861,38 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
       case BoardFxKind.cornerCapture:
       case BoardFxKind.trapPunished:
       case BoardFxKind.fourCornerCrown:
-        SoundEffects.play('place', volume: 0.75);
-        SoundEffects.play('corner', volume: 0.92, rate: fx.kind == BoardFxKind.fourCornerCrown ? 1.08 : 1.0);
+        if (playPlaceSound) SoundEffects.play('place', volume: 0.75);
+        SoundEffects.play(
+          'corner',
+          volume: 0.92,
+          rate: fx.kind == BoardFxKind.fourCornerCrown ? 1.08 : 1.0,
+        );
       case BoardFxKind.hyperBeam:
-        SoundEffects.play('place', volume: 0.78);
+        if (playPlaceSound) SoundEffects.play('place', volume: 0.78);
         SoundEffects.play('surge', volume: 0.90, rate: 1.06);
         SoundEffects.play('edge', volume: 0.95, rate: 1.12);
       case BoardFxKind.fullEdge:
       case BoardFxKind.fortress:
       case BoardFxKind.powerLine:
       case BoardFxKind.diagonalSlash:
-        SoundEffects.play('place', volume: 0.72);
-        SoundEffects.play('edge', volume: 0.90, rate: fx.kind == BoardFxKind.fortress ? 1.08 : 1.0);
+        if (playPlaceSound) SoundEffects.play('place', volume: 0.72);
+        SoundEffects.play(
+          'edge',
+          volume: 0.90,
+          rate: fx.kind == BoardFxKind.fortress ? 1.08 : 1.0,
+        );
       case BoardFxKind.crossfire:
       case BoardFxKind.megaFlip:
       case BoardFxKind.comebackSurge:
-        SoundEffects.play('place', volume: 0.75);
+        if (playPlaceSound) SoundEffects.play('place', volume: 0.75);
         SoundEffects.play('surge', volume: 0.88);
       case BoardFxKind.bonusTurn:
         SoundEffects.play('pass', volume: 0.80);
       case BoardFxKind.victoryBurst:
       case BoardFxKind.perfectDraw:
         SoundEffects.play('victory', volume: 0.95);
+      case BoardFxKind.defeatPulse:
+        SoundEffects.play('mistake', volume: 0.85, rate: 0.82);
     }
   }
 
@@ -822,9 +900,15 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
   void didUpdateWidget(covariant OthelloBoardWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (widget.demoFx != null && widget.demoFxSerial != oldWidget.demoFxSerial) {
-      _triggerFx(widget.demoFx!);
-      return;
+    if (widget.demoFxSerial != oldWidget.demoFxSerial) {
+      if (widget.demoFxSequence != null && widget.demoFxSequence!.isNotEmpty) {
+        _enqueueFxSequence(widget.demoFxSequence!);
+        return;
+      }
+      if (widget.demoFx != null) {
+        _enqueueFxSequence([widget.demoFx!]);
+        return;
+      }
     }
 
     if (!AppThemeStore.instance.fxEnabled) {
@@ -835,21 +919,22 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
       return;
     }
 
-    final fx = detectSpecialBoardFx(
+    final seq = detectBoardFxSequence(
       oldBlack: oldWidget.black,
       oldWhite: oldWidget.white,
       newBlack: widget.black,
       newWhite: widget.white,
       moveSq: widget.lastMove,
       gameFinished: widget.gameFinished && !oldWidget.gameFinished,
+      humanColor: widget.humanColor,
     );
 
-    if (fx != null) {
-      // Staggered 3D coin-flip wave + drop-in bounce on every real move
-      _animOriginSq = fx.originSq;
-      _animFlippedMask = fx.flippedMask ?? BigInt.zero;
+    if (seq.isNotEmpty) {
+      final first = seq.first;
+      _animOriginSq = first.originSq;
+      _animFlippedMask = first.flippedMask ?? BigInt.zero;
       _flipController.forward(from: 0.0);
-      _triggerFx(fx);
+      _enqueueFxSequence(seq);
     }
   }
 
@@ -1117,7 +1202,9 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                         BoardFxKind.hyperBeam ||
                         BoardFxKind.victoryBurst =>
                           const Color(0xFFFFD166),
-                        BoardFxKind.trapPunished || BoardFxKind.crossfire =>
+                        BoardFxKind.trapPunished ||
+                        BoardFxKind.crossfire ||
+                        BoardFxKind.defeatPulse =>
                           const Color(0xFFFF5A36),
                         BoardFxKind.comebackSurge => const Color(0xFF34F5A4),
                         BoardFxKind.perfectDraw || BoardFxKind.bonusTurn => spec.primaryAccent,
@@ -1129,29 +1216,52 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                           offset: Offset(0, -18 * t),
                           child: Transform.scale(
                             scale: scale,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: spec.scaffoldBg.withValues(alpha: 0.92),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: accent, width: 1.7),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: accent.withValues(alpha: 0.52),
-                                    blurRadius: 18,
-                                    spreadRadius: 1.2,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_comboTotal >= 2)
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 5),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: accent,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      'COMBO $_comboStep/$_comboTotal',
+                                      style: const TextStyle(
+                                        color: Color(0xFF061014),
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 1.2,
+                                      ),
+                                    ),
                                   ),
-                                ],
-                              ),
-                              child: Text(
-                                _activeFx!.label!,
-                                style: TextStyle(
-                                  color: accent,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 1.6,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: spec.scaffoldBg.withValues(alpha: 0.92),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: accent, width: 1.7),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: accent.withValues(alpha: 0.52),
+                                        blurRadius: 18,
+                                        spreadRadius: 1.2,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Text(
+                                    _activeFx!.label!,
+                                    style: TextStyle(
+                                      color: accent,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 1.6,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           ),
                         ),
@@ -1978,6 +2088,26 @@ class _SpecialEventFxPainter extends CustomPainter {
           ..strokeWidth = 4.0 * fade
           ..color = spec.primaryAccent.withValues(alpha: 0.85 * fade),
       );
+    } else if (fx.kind == BoardFxKind.defeatPulse) {
+      final boardCenter = Offset(size.width / 2, size.height / 2);
+      final ease = Curves.easeOutCubic.transform(t);
+      final crimson = const Color(0xFFFF3B30);
+      // Somber crimson vignette + contracting/pulsing warning rings
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()..color = crimson.withValues(alpha: 0.16 * fade),
+      );
+      for (final mult in [1.0, 0.62]) {
+        canvas.drawCircle(
+          boardCenter,
+          size.width * 0.65 * ease * mult,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.8 * fade
+            ..color = crimson.withValues(alpha: 0.78 * fade)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+        );
+      }
     } else if (fx.kind == BoardFxKind.victoryBurst) {
       final boardCenter = Offset(size.width / 2, size.height / 2);
       final ease = Curves.easeOutCubic.transform(t);

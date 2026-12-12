@@ -666,4 +666,111 @@ void main() {
     expect(find.text('HYPER BEAM!'), findsNothing);
     expect(tester.widget<OthelloBoardWidget>(board).interactive, isTrue);
   });
+
+  testWidgets('Multi-milestone move plays animations one by one in sequence while keeping clocks frozen',
+      (tester) async {
+    AppThemeStore.instance.resetForTesting();
+    final engine = createOthelloEngine();
+    // Black plays corner A1 (sq 0), flipping White at B1 (sq 1) against Black on C1..H1 (sq 2..7),
+    // simultaneously achieving BOTH:
+    //   1) CORNER LOCKED! (1150ms)
+    //   2) EDGE DOMINATED! (1250ms, all 8 squares of Top Edge A1..H1)
+    // Give White an extra disc at E5 (36) and Black at E6 (44) so White has a legal reply after.
+    final initBlack = bitAt(2) | bitAt(3) | bitAt(4) | bitAt(5) | bitAt(6) | bitAt(7) | bitAt(44);
+    final initWhite = bitAt(1) | bitAt(36);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.passAndPlay,
+          format: GameFormat.standard5m,
+          timeControl: const TimeControl(baseMs: 4000, incrementMs: 0),
+          initialBlack: initBlack,
+          initialWhite: initWhite,
+          initialTurn: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('0:04'), findsNWidgets(2));
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(0)); // A1: Corner + Full Top Edge combo!
+    await tester.pump();
+    await tester.tap(cells.at(0));
+    await tester.pump();
+
+    // Step 1 of combo: CORNER LOCKED! + COMBO 1/2, clocks frozen & board locked
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('COMBO 1/2'), findsOneWidget);
+    expect(find.text('CORNER LOCKED!'), findsOneWidget);
+    expect(find.text('0:04'), findsNWidgets(2));
+    expect(tester.widget<OthelloBoardWidget>(board).interactive, isFalse);
+
+    // Step 2 of combo (after 1150ms): EDGE DOMINATED! + COMBO 2/2, clocks STILL frozen & board locked
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.text('COMBO 2/2'), findsOneWidget);
+    expect(find.text('EDGE DOMINATED!'), findsOneWidget);
+    expect(find.text('0:04'), findsNWidgets(2));
+    expect(tester.widget<OthelloBoardWidget>(board).interactive, isFalse);
+
+    // After full combo completes: badges clear & turn unlocks cleanly
+    await tester.pump(const Duration(milliseconds: 1400));
+    await tester.pump();
+    expect(find.text('EDGE DOMINATED!'), findsNothing);
+    expect(tester.widget<OthelloBoardWidget>(board).interactive, isTrue);
+  });
+
+  testWidgets('Losing against AI shows DEFEAT instead of VICTORY', (tester) async {
+    AppThemeStore.instance.resetForTesting();
+    final engine = createOthelloEngine();
+    // 63 discs on board: White leads 50-13; Black (You) plays the final empty square sq 63 (H8),
+    // flipping 1 disc (sq 62) so final score is White 49 - Black 15 -> human loses!
+    final allExcept63 = (BigInt.one << 63) - BigInt.one;
+    final initBlack = bitAt(61); // 1 black disc at F8
+    final initWhite = allExcept63 ^ initBlack; // 62 white discs including G8 (62)
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.vsCpu,
+          format: GameFormat.standard5m,
+          cpuLevel: 1,
+          humanColor: PlayerColor.black,
+          initialBlack: initBlack,
+          initialWhite: initWhite,
+          initialTurn: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(63));
+    await tester.pump();
+    await tester.tap(cells.at(63));
+    await tester.pump();
+
+    await tester.pump(const Duration(milliseconds: 2500));
+    // After any corner/edge combo clears, finale must be DEFEAT and NEVER VICTORY!
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('VICTORY!'), findsNothing);
+    expect(find.textContaining('White wins'), findsOneWidget);
+    // Also verify detectBoardFxSequence directly returns defeatPulse for this loss
+    final seq = detectBoardFxSequence(
+      oldBlack: initBlack,
+      oldWhite: initWhite,
+      newBlack: initBlack | bitAt(62) | bitAt(63),
+      newWhite: initWhite ^ bitAt(62),
+      moveSq: 63,
+      gameFinished: true,
+      humanColor: PlayerColor.black,
+    );
+    expect(seq.last.kind, BoardFxKind.defeatPulse);
+    expect(seq.last.label, 'DEFEAT');
+  });
 }

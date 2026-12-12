@@ -499,7 +499,7 @@ class _GameScreenState extends State<GameScreen> {
     ));
 
     if (!_finished) {
-      final specialFx = detectSpecialBoardFx(
+      final fxSequence = detectBoardFxSequence(
         oldBlack: prevBlack,
         oldWhite: prevWhite,
         newBlack: _black,
@@ -507,6 +507,7 @@ class _GameScreenState extends State<GameScreen> {
         moveSq: sq,
         gameFinished: false,
       );
+      final holdMs = totalBlockingFxMs(fxSequence);
 
       void continueTurn() {
         if (forcedPass) {
@@ -526,11 +527,11 @@ class _GameScreenState extends State<GameScreen> {
         }
       }
 
-      if (!forcedPass && specialFx != null && specialFx.blocksTurn) {
-        // Freeze both clocks & hold the next player's turn until the milestone animation finishes.
+      if (!forcedPass && holdMs > 0) {
+        // Freeze both clocks & hold the next player's turn until EVERY combo animation finishes.
         _holdingFx = true;
         _fxHoldTimer?.cancel();
-        _fxHoldTimer = Timer(Duration(milliseconds: specialFx.durationMs + 40), () {
+        _fxHoldTimer = Timer(Duration(milliseconds: holdMs + 60), () {
           if (!mounted || _finished) return;
           setState(() {
             _holdingFx = false;
@@ -596,49 +597,6 @@ class _GameScreenState extends State<GameScreen> {
           style: const TextStyle(fontSize: 16),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Omni AI Assistant (Red)',
-            icon: Icon(
-              _omniAssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
-              color: _omniAssistEnabled ? Colors.redAccent : null,
-            ),
-            onPressed: _finished || widget.mode == MatchMode.online
-                ? null
-                : () {
-                    setState(() {
-                      _omniAssistEnabled = !_omniAssistEnabled;
-                      if (!_omniAssistEnabled) {
-                        _assistMoveSq = null;
-                      }
-                    });
-                    if (_omniAssistEnabled) {
-                      _maybeComputeOmniAssist();
-                    }
-                  },
-          ),
-          IconButton(
-            tooltip: 'Hint Heatmap',
-            icon: Icon(_showHeatmap ? Icons.lightbulb : Icons.lightbulb_outline,
-                color: _showHeatmap ? Colors.amberAccent : null),
-            onPressed: _finished
-                ? null
-                : () {
-                    setState(() {
-                      _showHeatmap = !_showHeatmap;
-                      if (_showHeatmap) {
-                        _updateEval();
-                      } else {
-                        _moveScores = null;
-                        _bestHintSq = null;
-                      }
-                    });
-                  },
-          ),
-          IconButton(
-            tooltip: 'Toggle Eval Bar',
-            icon: Icon(_showEvalBar ? Icons.bar_chart : Icons.bar_chart_outlined),
-            onPressed: () => setState(() => _showEvalBar = !_showEvalBar),
-          ),
           ListenableBuilder(
             listenable: AppThemeStore.instance,
             builder: (context, _) {
@@ -662,6 +620,54 @@ class _GameScreenState extends State<GameScreen> {
             tooltip: 'Restart',
             icon: const Icon(Icons.refresh),
             onPressed: () => setState(_resetGame),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Board Tools',
+            onSelected: (value) {
+              if (value == 'heatmap' && !_finished) {
+                setState(() {
+                  _showHeatmap = !_showHeatmap;
+                  if (_showHeatmap) {
+                    _updateEval();
+                  } else {
+                    _moveScores = null;
+                    _bestHintSq = null;
+                  }
+                });
+              } else if (value == 'eval') {
+                setState(() => _showEvalBar = !_showEvalBar);
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem<String>(
+                value: 'heatmap',
+                enabled: !_finished,
+                child: Row(
+                  children: [
+                    Icon(
+                      _showHeatmap ? Icons.lightbulb : Icons.lightbulb_outline,
+                      size: 18,
+                      color: _showHeatmap ? Colors.amberAccent : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(_showHeatmap ? 'Hide Hint Heatmap' : 'Show Hint Heatmap'),
+                  ],
+                ),
+              ),
+              PopupMenuItem<String>(
+                value: 'eval',
+                child: Row(
+                  children: [
+                    Icon(
+                      _showEvalBar ? Icons.bar_chart : Icons.bar_chart_outlined,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(_showEvalBar ? 'Hide Eval Bar' : 'Show Eval Bar'),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -702,6 +708,7 @@ class _GameScreenState extends State<GameScreen> {
                     interactive: _isHumanTurn,
                     passBanner: _passBanner,
                     gameFinished: _finished,
+                    humanColor: widget.mode == MatchMode.passAndPlay ? null : widget.humanColor,
                     onSquareTap: (sq) => setState(() {
                       if (_reviewIndex != null) {
                         _resumeFromSnapshot(_reviewIndex!, triggerCpu: false);

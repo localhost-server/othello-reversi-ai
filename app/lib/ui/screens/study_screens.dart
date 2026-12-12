@@ -783,6 +783,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
                       !_finished && !_holdingPass && !_holdingFx && !_aiThinking && _turn == _solverColor,
                   passBanner: _passBanner,
                   gameFinished: _finished,
+                  humanColor: _solverColor,
                   onSquareTap: _tap,
                 ),
                 const SizedBox(height: 8),
