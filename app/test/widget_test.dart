@@ -52,9 +52,11 @@ void main() {
 
     expect(find.text('Player vs AI'), findsOneWidget);
     expect(find.textContaining('Rust'), findsNothing);
+    expect(find.textContaining('18-ply'), findsNothing);
+    expect(find.textContaining('Lazy SMP'), findsNothing);
     expect(find.text('Omni'), findsOneWidget);
-    expect(find.text('Unbeatable v2'), findsOneWidget);
-    expect(find.text('Unbeatable v1'), findsOneWidget);
+    expect(find.text('Unbeatable'), findsOneWidget);
+    expect(find.text('Legend'), findsOneWidget);
     expect(find.text('Start Match vs AI'), findsOneWidget);
     expect(find.text('Seedling'), findsNothing);
     expect(find.text('Greedy'), findsNothing);

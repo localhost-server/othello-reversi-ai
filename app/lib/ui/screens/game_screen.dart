@@ -72,9 +72,6 @@ class _GameScreenState extends State<GameScreen> {
   int? _bestHintSq;
   Map<int, int>? _moveScores;
   String _statusNote = '';
-  int _lastNodes = 0;
-  int _lastDepth = 0;
-  bool _lastExact = false;
   int _matchGeneration = 0;
 
   final List<({BigInt black, BigInt white, PlayerColor turn, int? lastMove, int blackTimeMs, int whiteTimeMs})> _snapshots = [];
@@ -313,9 +310,6 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted || _finished || gen != _matchGeneration) return;
     setState(() {
       _cpuThinking = false;
-      _lastNodes = res.nodesSearched;
-      _lastDepth = res.depthReached;
-      _lastExact = res.isExact;
       if (res.bestMove >= 0) {
         _applySquare(res.bestMove, engineEval: res.scoreCp);
       }
@@ -742,13 +736,6 @@ class _GameScreenState extends State<GameScreen> {
                           ),
                         ),
                       ),
-                      if (_lastNodes > 0)
-                        Text(
-                          _lastExact
-                              ? 'EXACT · d=$_lastDepth'
-                              : 'd=$_lastDepth · ${_lastNodes}n',
-                          style: const TextStyle(fontSize: 11, color: Colors.white54),
-                        ),
                     ],
                   ),
                   const SizedBox(height: 10),

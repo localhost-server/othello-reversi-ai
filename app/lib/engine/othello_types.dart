@@ -55,13 +55,13 @@ class CpuProfile {
 }
 
 const List<CpuProfile> kCpuProfiles = [
-  CpuProfile(1, 'Club', 'Depth 4 + 6-empty exact solve', engineLevel: 4),
-  CpuProfile(2, 'Advanced', 'Depth 6 + 10-empty exact solve', engineLevel: 5),
-  CpuProfile(3, 'Master', 'Depth 9 + 14-empty exact solve', engineLevel: 6),
-  CpuProfile(4, 'Grandmaster', 'Depth 12 + 16-empty exact solve', engineLevel: 7),
-  CpuProfile(5, 'Unbeatable v1', '14-ply PVS + 18-empty exact solver', engineLevel: 8),
-  CpuProfile(6, 'Unbeatable v2', '18-ply MPC+PVS + 20-empty exact / 24-WLD', engineLevel: 9),
-  CpuProfile(7, 'Omni', '12-Stage Edax Neural + 6-Core Lazy SMP', engineLevel: 10),
+  CpuProfile(1, 'Club', '', engineLevel: 4),
+  CpuProfile(2, 'Advanced', '', engineLevel: 5),
+  CpuProfile(3, 'Master', '', engineLevel: 6),
+  CpuProfile(4, 'Grandmaster', '', engineLevel: 7),
+  CpuProfile(5, 'Legend', '', engineLevel: 8),
+  CpuProfile(6, 'Unbeatable', '', engineLevel: 9),
+  CpuProfile(7, 'Omni', '', engineLevel: 10),
 ];
 
 class EngineSearchResult {

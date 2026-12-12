@@ -1,38 +1,50 @@
 # Othello Reversi AI (Rust Neural Bitboard Engine + Flutter)
 
-An original, ad-free **Othello / Reversi** application powered by a **100% pure-Rust** 64-bit bitboard & Edax-pattern neural AI engine (`cdylib` via `dart:ffi`) and a **Flutter** Vulkan Impeller UI, compiled natively on Android into a compact **9.6 MB** ARM64 Release APK.
+An original, ad-free, open-source (**GNU GPLv3**) **Othello / Reversi** application powered by a **100% pure-Rust** 64-bit bitboard & Edax-pattern neural AI engine (`cdylib` via `dart:ffi`) and a **Flutter** Vulkan Impeller UI, compiled natively on Android into a compact **9.7 MB** ARM64 Release APK.
 
 ## Key Features
-- **7 Competitive Rust AI Levels (`vs Rust AI`):**
-  1. **Club** — Depth 4 + 6-empty exact solve
-  2. **Advanced** — Depth 6 + 10-empty exact solve
-  3. **Master** — Depth 9 + 14-empty exact solve
-  4. **Grandmaster** — Depth 12 + 16-empty exact solve
-  5. **Unbeatable v1** — 14-ply PVS + 18-empty exact solver
-  6. **Unbeatable v2** — 18-ply MPC+PVS + 20-empty exact / 24-WLD
-  7. **Omni (Lv.7 · Default)** — **12-Stage Edax Neural Pattern Engine** (`11` pattern families, `2,007,252` `i16` weights) + **6-Core Lock-Free Lazy SMP** (`1,048,576`-entry XOR-tagged atomic TT) + **Branchless `POW3_LUT`** + **Safe LMR** + **Stability Cutoff & ETC** + **22-empty Exact / 24-empty WLD Endgame Solver**
-- **Omni AI Assistant Throughout the App:**
-  - Toggleable in-game **Assistant** (`vs Rust AI` and `2P Local`) powered by **Omni** (`level 10`, 6-Core Lazy SMP), highlighting the recommended move in **red** while all other legal moves stay **white**.
-  - **Practice Mode** interactive lessons and endgame puzzles also use **Omni** for optimal opponent replies.
+- **7 Prestige AI Difficulty Tiers (`Club` → `Advanced` → `Master` → `Grandmaster` → `Legend` → `Unbeatable` → `Omni`):** Distinct visual rank badges, escalating tactical intelligence, and an apex neural engine at Level 7.
+- **2-Stage Full-Strength Omni AI Assistant:** Toggleable in-game Red **Assistant** powered by **Omni** across 6 CPU cores (instant `280ms` preview followed by automatic `1,800ms` / Depth-14+ refinement), plus **Omni** opponent replies in Practice Mode.
+- **Theme & FX Studio (`Settings` Tab):**
+  - **5 Board Themes:** *Omni Cyber*, *Cyberpunk Neon*, *Obsidian Gold*, *Arctic Hologram*, and *Classic Felt*
+  - **5 Disc Themes:** High-res photorealistic *Omni Photoreal* sprites, translucent neon *Cyber Holo-Glass*, glowing *Plasma Orbs*, *Classic Gloss*, and *Minimalist Pro*
+  - **13+ Special-Occasion Animations + 3D Coin-Flip Wave + Clock-Freeze Combo Queue:** Staggered 3D `rotationY` flips, **Corner Locked**, **Trap Punished**, **4-Corner Crown**, **Edge Dominated**, **Fortress Locked**, **Board Split**, **Hyper Beam** (simultaneous horizontal + vertical split), **Diagonal Slash**, **Crossfire**, **6+ Mega Flip**, **Comeback Surge**, **Perfect Draw**, and **Victory / Defeat**, chained sequentially (`COMBO 1/N`) while freezing both player clocks until complete.
+  - **8 Zero-Latency Native `SoundPool` Sci-Fi Sound Effects:** Tactile obsidian clicks, flip cascades, holographic chimes, laser sweeps, and triumph chords with Settings & in-game mute toggles.
 - **Practice & Endgame Study (4,900 Verified Puzzles):**
-  - **14 Endgame Tiers** (`2` to `12 Empty Squares`, **350 unique strict critical-win puzzles per tier = 4,900 puzzles** verified by the Rust exact solver) + **Today's 3 Daily Puzzles** + **Interactive Strategy Lessons**
-  - Persistent solved progress via native Android `SharedPreferences` (`MethodChannel`)
+  - **14 Endgame Tiers** (`2` to `12 Empty Squares`, **350 unique strict critical-win puzzles per tier = 4,900 puzzles** verified by the exact solver) + **Today's 3 Daily Puzzles** + **Interactive Strategy Lessons**
+  - Persistent solved progress & theme settings via native Android `SharedPreferences` (`MethodChannel`)
   - **1-second AI reply pacing**, **Undo**, **Next Puzzle** auto-advance, and toggleable **Live Butterfly Score Numbers (💡)**
-- **Clean Gameplay UX:**
-  - Full-width edge-to-edge board with compact `A–H` / `1–8` labels
-  - Portrait orientation lock (`portraitUp`)
-  - `0.75s` AI turn pacing in `vs Rust AI`, `1.0s` centered `PASS` banner, live evaluation bar, move-by-move review & accuracy/blunder graph, and `2P Local` / `Othello XOT` / `Othello 1m` / `Othello 5m` modes.
 
-## Rust Engine Benchmark Results (`Omni` vs `Unbeatable v2`)
+---
+
+## AI Architecture & How Each Level Works
+
+To keep the in-app interface clean and mysterious, technical search parameters are kept out of the UI and documented here instead. Every AI level runs natively on **64-bit bitboards** with branchless **Dumb7Fill** move/flip generation (`rust_engine/src/lib.rs`, `rust_engine/src/patterns.rs`):
+
+| Level | In-App Name | Engine ID | Midgame Search & Pruning | Evaluation Function | Endgame Solver | Parallelism |
+| :-: | :--- | :-: | :--- | :--- | :--- | :--- |
+| **1** | **Club** | `4` | Alpha-Beta / PVS to **Depth 4** | Classic positional weights + mobility | **6-empty** exact disc solver | Single-core |
+| **2** | **Advanced** | `5` | PVS + Zobrist Transposition Table to **Depth 6** | Positional + mobility + corner control | **10-empty** exact solver | Single-core |
+| **3** | **Master** | `6` | Iterative Deepening PVS + TT + Killers to **Depth 9** | Positional + mobility + stability heuristics | **14-empty** exact solver | Single-core |
+| **4** | **Grandmaster** | `7` | Iterative Deepening PVS + Aspiration + History to **Depth 12** | Full mobility, corners, parity & stability | **16-empty** exact solver | Single-core |
+| **5** | **Legend** *(legacy v1)* | `8` | Iterative Deepening PVS + Zobrist TT to **Depth 14** | Classic bitboard heuristic evaluation (`eval_mode = 0`) | **18-empty** exact solver | Single-core |
+| **6** | **Unbeatable** *(legacy v2)* | `9` | **18-ply** PVS + **Multi-ProbCut (MPC)** + Aspiration Windows + 2-Way Depth-Preferred TT | Handcrafted Grandmaster eval (`eval_mode = 1`): 4-axis exact `stable_discs`, corner-ownership 3×3 & Edge+2X wing/Stoner traps, safe mobility, 4-quadrant local + global parity | **24-empty WLD** zero-window proof + **20-empty Exact** bisection + unrolled 1–4 empty leaf solvers | Single-core |
+| **7** | **Omni** *(Apex Default)* | `10` | **Iterative Deepening PVS** with **guaranteed Depth 14 floor** (`1,800ms` base / `5.4s` hard cap), widened MPC (`900 + (d-7)*100`), bitboard fast-mobility move ordering (`~5ns`), and safe LMR (`reduce <= 1`) | **100% Pure-Rust 12-Stage Edax Neural Pattern Engine (`eval_mode = 2`):** **11 Edax pattern families** (`Corner 3×3`, `Edge+2X`, `Row 2/3/4`, `Diag 8/7/6`, `Corner 2×5`, `Diag 5`, `Diag 4` = 46 symmetric instances + 6 global scalars) × 12 fine 4-ply stages = **`2,007,252` `i16` weights**, branchless `POW3_LUT[256]`, 4-way mirror + color-inversion anti-symmetry (`Val MAE = 8.57` discs, `Val RMSE = 11.18`) | **24-empty WLD** + **22-empty Exact** with sound **Stability Cutoff**, **Enhanced Transposition Cutoff (ETC)**, pass-priority boost, and unrolled 1–4 empty solvers | **6-Core Lock-Free XOR-Tagged Atomic Lazy SMP** (`1,048,576`-entry `SharedTT`, zero mutexes, parallel midgame + parallel endgame) |
+
+> All legacy engines (**Legend / v1** and **Unbeatable / v2**) are strictly hash-salted (`eval_mode` isolation) and preserved intact so players and benchmarks can compare handcrafted bitboard search directly against **Omni**'s neural pattern engine.
+
+---
+
+## Rust Engine Benchmark Results (`Omni` vs `Unbeatable`)
 
 ### 500-Game Championship Benchmark (50 balanced 6-ply XOT openings × 2 color swaps = 100 games/opponent, 1 core/game)
-| Opponent | **Unbeatable v2** (Baseline) | **Omni** (`10.13`-MAE 12-Stage) | Gain |
+| Opponent | **Unbeatable** (Lv.6 / v2) | **Omni** (`10.13`-MAE 12-Stage) | Gain |
 | :--- | :--- | :--- | :--- |
 | **Club (Lv.1)** | 97W – 2L – 1D (97.5%, `+33.50`) | **100W – 0L – 0D** (**100.0%**, `+38.48`) | **+2.5%** (0 losses) |
 | **Advanced (Lv.2)** | 84W – 12L – 4D (86.0%, `+22.38`) | **100W – 0L – 0D** (**100.0%**, `+28.00`) | **+14.0%** (0 losses) |
 | **Master (Lv.3)** | 80W – 20L – 0D (80.0%, `+12.78`) | **97W – 2L – 1D** (**97.5%**, `+17.68`) | **+17.5%** (10× fewer losses) |
 | **Grandmaster (Lv.4)** | 75W – 20L – 5D (77.5%, `+10.26`) | **90W – 9L – 1D** (**90.5%**, `+18.68`) | **+13.0%** |
-| **Unbeatable v1 / v2** | 72W – 24L – 4D vs v1 (74.0%, `+5.87`) | **88W – 10L – 2D vs v2** (**89.0%**, `+17.06`) | **~+360 Elo over v2** |
+| **Legend / Unbeatable** | 72W – 24L – 4D vs Legend (74.0%, `+5.87`) | **88W – 10L – 2D vs Unbeatable** (**89.0%**, `+17.06`) | **~+360 Elo leap** |
 | **Total (500 games)** | 408W – 78L – 14D (83.0%, `+16.96`) | **475W – 21L – 4D** (**95.4%**, `+23.98`) | **73% fewer losses** |
 
 ### 300-Game 11-Pattern Branchless Fast Suite (`9.70`-MAE, 1 core/game)
@@ -47,7 +59,7 @@ An original, ad-free **Othello / Reversi** application powered by a **100% pure-
 
 ## Repository Structure
 - `rust_engine/` — Native Rust bitboard & neural engine (`src/lib.rs`, `src/patterns.rs`, `src/pattern_weights.bin`), pure-Rust neural trainer (`src/bin/train_patterns.rs`), multi-threaded benchmark CLI (`src/bin/bench_match.rs`), and strict puzzle generator (`src/bin/gen_puzzles.rs`)
-- `app/` — Flutter mobile/web client (`lib/`, `android/`, `assets/puzzles/`, `test/widget_test.dart`)
+- `app/` — Flutter mobile/web client (`lib/`, `android/`, `assets/puzzles/`, `assets/images/`, `test/widget_test.dart`)
 - `server/` — Zero-dependency Node.js HTTP/WebSocket local arena server (`server.mjs`)
 - `run_tournament.py`, `run_v2_tournament.py`, `run_v2_mirror_100.py`, `render_gm_vs_unbeatable_v2_3s.py` — Benchmark & Full-HD 3s/move match video scripts + JSON benchmark results
 
