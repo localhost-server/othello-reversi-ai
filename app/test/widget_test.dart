@@ -511,9 +511,10 @@ void main() {
     expect(find.text('White wins on time'), findsOneWidget);
   });
 
-  testWidgets('Omni AI Assistant highlights recommended move in red and toggles cleanly',
+  testWidgets('Omni AI Assistant skips symmetric Move 1, recommends on Move 2+, and toggles cleanly',
       (tester) async {
     final engine = createOthelloEngine();
+    // 1. Standard 4-disc start: all 4 opening moves are symmetric, so Assistant stays off on Move 1.
     await tester.pumpWidget(
       MaterialApp(
         home: GameScreen(
@@ -529,8 +530,32 @@ void main() {
     expect(find.text('Assistant'), findsOneWidget);
     expect(find.text('Resign'), findsNothing);
     expect(find.textContaining('Red dot on board'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget)).assistMoveSq, isNull);
 
-    // Wait for isolate to finish Omni recommendation
+    // 2. Move 3 (after 1. F5 2. D6 Perpendicular Opening): Assistant highlights a legal move in red.
+    final m1 = engine.applyMove(kInitialBlack, kInitialWhite, parseSquareName('F5'));
+    final m2 = engine.applyMove(m1.nextOpp, m1.nextMe, parseSquareName('D6'));
+    final postBlack = m2.nextOpp;
+    final postWhite = m2.nextMe;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          key: const ValueKey('assist_move3'),
+          engine: engine,
+          mode: MatchMode.vsCpu,
+          format: GameFormat.standard5m,
+          cpuLevel: 1, // Club
+          humanColor: PlayerColor.black,
+          initialBlack: postBlack,
+          initialWhite: postWhite,
+          initialTurn: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+
     for (var i = 0; i < 30; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
@@ -540,7 +565,7 @@ void main() {
 
     final boardWidget = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));
     expect(boardWidget.assistMoveSq, isNotNull);
-    final legal = engine.legalMoves(kInitialBlack, kInitialWhite);
+    final legal = engine.legalMoves(postBlack, postWhite);
     expect(hasBit(legal, boardWidget.assistMoveSq!), isTrue);
 
     await tester.ensureVisible(find.text('Assistant'));

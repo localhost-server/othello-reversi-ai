@@ -368,7 +368,32 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final t = _turn;
     final me = t == PlayerColor.black ? b : w;
     final opp = t == PlayerColor.black ? w : b;
-    if (widget.engine.legalMoves(me, opp) == BigInt.zero) return;
+    final legalMask = widget.engine.legalMoves(me, opp);
+    if (legalMask == BigInt.zero) return;
+
+    // On Move 1 (standard 4-disc start), all 4 legal moves (D3, C4, E6, F5) are
+    // 100% mathematically identical by 8-way symmetry — let the player pick freely!
+    if (b == kInitialBlack && w == kInitialWhite) {
+      if (mounted) {
+        setState(() {
+          _assistMoveSq = null;
+          _assistDeepening = false;
+        });
+      }
+      return;
+    }
+
+    // If only 1 forced move exists, highlight it instantly without spinning up a search.
+    if ((legalMask & (legalMask - BigInt.one)) == BigInt.zero) {
+      final onlySq = legalMask.bitLength - 1;
+      if (mounted) {
+        setState(() {
+          _assistMoveSq = onlySq;
+          _assistDeepening = false;
+        });
+      }
+      return;
+    }
 
     final deepMode = AppThemeStore.instance.deepAssistEnabled;
 
@@ -419,7 +444,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
     setState(() {
       _assistDeepening = false;
-      if (deepRes.bestMove >= 0) {
+      // Keep the target stable on equal-score ties; only move it if Stage 2 proved
+      // an exact result or found a genuinely stronger move (> 15 cp improvement).
+      final meaningfullyBetter = fastRes.bestMove < 0 ||
+          deepRes.isExact ||
+          deepRes.scoreCp > fastRes.scoreCp + 15;
+      if (deepRes.bestMove >= 0 && meaningfullyBetter) {
         _assistMoveSq = deepRes.bestMove;
       }
     });
