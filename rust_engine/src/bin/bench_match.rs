@@ -180,6 +180,22 @@ fn stats(vals: &mut [f64]) -> (f64, f64, f64, f64) {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        println!(
+            "Othello Reversi AI — Pure-Rust Multi-Threaded AI-vs-AI Tournament Runner\n\n\
+             Usage:\n\
+               bench_match <p1_id> <p1_ms> <p2_id> <p2_ms> [openings=50] [workers=8] [out_json=bench_match_result.json] [smp_threads]\n\n\
+             Engine IDs:\n\
+               4 = Club        5 = Advanced     6 = Master       7 = Grandmaster\n\
+               8 = Legend      9 = Unbeatable  10 = Omni (Apex Neural + Lazy SMP)\n\n\
+             Examples:\n\
+               # 100-game balanced match (50 openings x2 colors): Omni vs Master on 8 workers\n\
+               cargo run --release --bin bench_match -- 10 1800 6 600 50 8 omni_vs_master.json\n\n\
+               # Real phone 6-core Lazy SMP simulation (1 game at a time x 6 SMP threads)\n\
+               cargo run --release --bin bench_match -- 10 1800 9 1200 10 1 omni_smp_vs_unbeatable.json 6"
+        );
+        return;
+    }
     let p1_lvl: i32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(10);
     let p1_ms: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1600);
     let p2_lvl: i32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(4);
@@ -189,7 +205,7 @@ fn main() {
     let out_json = args
         .get(7)
         .cloned()
-        .unwrap_or_else(|| "/home/bro/othello_pro/bench_match_result.json".to_string());
+        .unwrap_or_else(|| "bench_match_result.json".to_string());
     let smp_threads: i32 = args
         .get(8)
         .and_then(|s| s.parse().ok())

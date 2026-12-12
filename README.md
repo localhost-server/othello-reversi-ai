@@ -73,11 +73,70 @@ To keep the in-app interface clean and mysterious, technical search parameters a
 - **Lazy SMP Scaling:** Verified **5.3×–5.6×** node throughput (`424M–473M nodes/game`, `avg_d = 14.20–14.87`, `0` timeouts), flipping all `3/3` single-core losses from the 300-game suite (`Adv #13`, `Master #22`, `Master #24`) to **`3W – 0L`** (`+34, +22, +2`).
 - **Shipped Weights:** Re-trained on `3,600` elite Exact-16 games (`179,994` positions) with **4-way mirror + color-inversion anti-symmetric weight tying** and **cross-stage smoothing**, reducing validation MAE monotonically from `16.27` (Gen-1) → `14.40` → `10.28` → `10.13` → `9.70` → **`8.57` discs** (`Val RMSE = 11.18`).
 
+## Benchmarking, AI-vs-AI Tournaments & Training Stronger Models
+
+Every claim in the benchmark tables above is reproducible directly from this repository using our pure-Rust multi-threaded tournament harness (`rust_engine/src/bin/bench_match.rs`) — **no Python or external tools required**.
+
+### 1. Run a Head-to-Head AI Tournament (`bench_match`)
+```bash
+cd rust_engine
+cargo run --release --bin bench_match -- \
+  <p1_id> <p1_ms> <p2_id> <p2_ms> [openings] [workers] [out_json] [smp_threads]
+```
+
+| Argument | Description | Default |
+| :--- | :--- | :--- |
+| `<p1_id>` / `<p2_id>` | Engine IDs: `4` Club, `5` Advanced, `6` Master, `7` Grandmaster, `8` Legend, `9` Unbeatable, `10` Omni | `10` vs `4` |
+| `<p1_ms>` / `<p2_ms>` | Per-move time budget in milliseconds for Player 1 and Player 2 | `1600` / `300` |
+| `[openings]` | Number of depth-verified balanced 6-ply openings (`openings × 2` total games — every opening is played once as Black and once as White) | `50` (`100` games) |
+| `[workers]` | Number of games played concurrently across CPU cores | `8` |
+| `[out_json]` | Path to save structured win/loss/draw, disc margin, latency, and loss-index JSON | `bench_match_result.json` |
+| `[smp_threads]` | Lazy SMP threads per move for Omni (`1` when running parallel workers; `4–6` when `workers=1` to simulate real on-device play) | `1` (or `4` if `workers=1`) |
+
+#### Ready-to-Run Examples
+```bash
+cd rust_engine
+
+# Quick 20-game smoke test (10 balanced openings × 2 colors): Omni vs Unbeatable
+cargo run --release --bin bench_match -- 10 1800 9 1200 10 8 quick_test.json
+
+# Full 100-game Championship match: Omni vs Master across 8 parallel game workers
+cargo run --release --bin bench_match -- 10 1800 6 600 50 8 omni_vs_master_100.json
+
+# Real-device 6-Core Lazy SMP simulation (1 game at a time × 6 SMP cores per move)
+cargo run --release --bin bench_match -- 10 1800 9 1200 10 1 omni_6core_smp.json 6
+
+# Print full CLI usage
+cargo run --release --bin bench_match -- --help
+```
+
+Each run prints live progress every 10 games, final **W–L–D**, **Black vs. White split**, **average disc margin**, **min/avg/median/max latency** (broken down by midgame, endgame, and forced moves), and saves `p2_win_games` in JSON so any loss can be inspected by `opening_idx`.
+
+### 2. Train & Verify Even Stronger Neural Weights
+Want to push **Omni** even further and contribute stronger weights to the app?
+```bash
+cd rust_engine
+
+# 1. Generate high-depth Exact-16 self-play games and train 12-stage Edax weights
+cargo run --release --bin train_patterns
+
+# 2. Verify your new pattern_weights.bin beats Unbeatable & Master in a 100-game match
+cargo run --release --bin bench_match -- 10 1800 9 1200 50 8 candidate_vs_unbeatable.json
+
+# 3. Rebuild the Android ARM64 shared library so the Flutter app uses your upgraded AI
+cargo build --release --target aarch64-linux-android
+cp target/aarch64-linux-android/release/libothello_engine.so \
+   ../app/android/app/src/main/jniLibs/arm64-v8a/libothello_engine.so
+```
+Only candidate weights that show a verified **lower validation MAE/RMSE** and **strictly higher 100-game win rate / disc margin** in `bench_match` are promoted into the shipped app.
+
+---
+
 ## Repository Structure
-- `rust_engine/` — Native Rust bitboard & neural engine (`src/lib.rs`, `src/patterns.rs`, `src/pattern_weights.bin`), pure-Rust neural trainer (`src/bin/train_patterns.rs`), multi-threaded benchmark CLI (`src/bin/bench_match.rs`), and strict puzzle generator (`src/bin/gen_puzzles.rs`)
-- `app/` — Flutter mobile/web client (`lib/`, `android/`, `assets/puzzles/`, `assets/images/`, `test/widget_test.dart`)
+- `rust_engine/` — Native Rust bitboard & neural engine (`src/lib.rs`, `src/patterns.rs`, `src/pattern_weights.bin`), pure-Rust neural trainer (`src/bin/train_patterns.rs`), multi-threaded AI tournament runner (`src/bin/bench_match.rs`), and strict endgame puzzle generator (`src/bin/gen_puzzles.rs`)
+- `app/` — Flutter Android/web client (`lib/`, `android/`, `assets/puzzles/`, `assets/images/`, `test/widget_test.dart`)
+- `docs/assets/` — Repository icon (`othello-icon-512.png`) and GitHub Social Preview banner (`social-preview.png`)
 - `server/` — Zero-dependency Node.js HTTP/WebSocket local arena server (`server.mjs`)
-- `run_tournament.py`, `run_v2_tournament.py`, `run_v2_mirror_100.py`, `render_gm_vs_unbeatable_v2_3s.py` — Benchmark & Full-HD 3s/move match video scripts + JSON benchmark results
 
 ## Build & Test Commands
 ```bash
@@ -89,11 +148,7 @@ cargo build --release --target aarch64-linux-android
 cp target/aarch64-linux-android/release/libothello_engine.so \
    ../app/android/app/src/main/jniLibs/arm64-v8a/libothello_engine.so
 
-# 2. Optional: train Omni pattern weights or run native Rust benchmarks
-cargo run --release --bin train_patterns
-cargo run --release --bin bench_match -- 10 6 100 1800 600 6
-
-# 3. Analyze, test, and build compact Android ARM64 Release APK
+# 2. Analyze, test, and build compact Android ARM64 Release APK
 cd ../app
 flutter analyze
 flutter test
