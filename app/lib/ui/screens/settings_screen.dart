@@ -142,11 +142,11 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
                           isBlackMover: true,
                           lineIsRow: true,
                           lineIndex: 3,
-                          label: 'POWER LINE!',
+                          label: 'BOARD SPLIT!',
                           durationMs: 1250,
                         )),
                         icon: const Icon(Icons.horizontal_rule, size: 16),
-                        label: const Text('Power Line'),
+                        label: const Text('Board Split'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => _playDemo(BoardSpecialFx(

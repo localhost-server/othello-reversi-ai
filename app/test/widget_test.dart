@@ -575,7 +575,7 @@ void main() {
     expect(find.text('0:03'), findsOneWidget); // Black's clock untouched
   });
 
-  testWidgets('Completing an end-to-end interior horizontal row triggers POWER LINE animation and holds turn',
+  testWidgets('Completing an end-to-end interior horizontal row triggers BOARD SPLIT animation and holds turn',
       (tester) async {
     AppThemeStore.instance.resetForTesting();
     final engine = createOthelloEngine();
@@ -607,11 +607,11 @@ void main() {
     await tester.pump();
 
     await tester.pump(const Duration(milliseconds: 450));
-    expect(find.text('POWER LINE!'), findsOneWidget);
+    expect(find.text('BOARD SPLIT!'), findsOneWidget);
     expect(tester.widget<OthelloBoardWidget>(board).interactive, isFalse);
 
     await tester.pump(const Duration(milliseconds: 900));
-    expect(find.text('POWER LINE!'), findsNothing);
+    expect(find.text('BOARD SPLIT!'), findsNothing);
     expect(tester.widget<OthelloBoardWidget>(board).interactive, isTrue);
   });
 }

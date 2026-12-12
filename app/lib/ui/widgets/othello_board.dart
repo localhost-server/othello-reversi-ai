@@ -237,7 +237,7 @@ BoardSpecialFx? detectSpecialBoardFx({
       flippedMask: flippedMask,
       lineIsRow: isRow,
       lineIndex: idx,
-      label: 'POWER LINE!',
+      label: 'BOARD SPLIT!',
       flipCount: flipCount,
       durationMs: 1250,
     );
