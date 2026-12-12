@@ -376,25 +376,16 @@ class _HomeScreenState extends State<HomeScreen> {
                               padding: const EdgeInsets.only(right: 8),
                               child: Icon(Icons.check_circle, color: accent, size: 18),
                             ),
-                          Container(
-                            width: 52,
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(vertical: 3),
-                            decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: accent.withValues(alpha: 0.42),
-                                width: 0.8,
-                              ),
-                            ),
+                          SizedBox(
+                            width: 44,
                             child: Text(
                               r.isApex ? 'APEX' : 'LV.${p.level}',
+                              textAlign: TextAlign.right,
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w800,
-                                letterSpacing: 0.8,
-                                color: accent,
+                                letterSpacing: 0.9,
+                                color: accent.withValues(alpha: r.isApex ? 1.0 : 0.88),
                               ),
                             ),
                           ),
