@@ -8,7 +8,6 @@ import '../../theme/sound_effects.dart';
 import '../widgets/accuracy_chart.dart';
 import '../widgets/opening_fx_overlay.dart';
 import '../widgets/othello_board.dart';
-import 'settings_screen.dart';
 
 enum MatchMode { vsCpu, passAndPlay, online }
 
@@ -64,7 +63,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   bool _holdingPass = false;
   bool _holdingFx = false;
   bool _appInBackground = false;
-  bool _inOverlayScreen = false;
   String? _passBanner;
   bool _showHeatmap = false;
   bool _showEvalBar = true;
@@ -193,7 +191,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void _startClock() {
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (_finished || _holdingPass || _holdingFx || _appInBackground || _inOverlayScreen || !mounted) {
+      if (_finished || _holdingPass || _holdingFx || _appInBackground || !mounted) {
         return;
       }
       setState(() {
@@ -663,21 +661,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 icon: Icon(sfxOn ? Icons.volume_up_outlined : Icons.volume_off_outlined),
                 onPressed: () => AppThemeStore.instance.setSoundEnabled(!sfxOn),
               );
-            },
-          ),
-          IconButton(
-            tooltip: 'Themes & Effects',
-            icon: const Icon(Icons.palette_outlined),
-            onPressed: () async {
-              _inOverlayScreen = true;
-              try {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                );
-              } finally {
-                _inOverlayScreen = false;
-              }
             },
           ),
           IconButton(
