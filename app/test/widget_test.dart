@@ -897,6 +897,9 @@ void main() {
     expect(replayLookup('f5f4')?.name, 'Parallel Opening');
     // Move-3 Cat Category (matching Othello Quest screenshot: 1. d3 2. c5 3. e6)
     expect(replayLookup('d3c5e6')?.name, 'Cat Category');
+    // Move-4 Tiger Dog Category (matching Othello Quest screenshot: 1. d3 2. c5 3. f6 4. f3 == f5 d6 c3 f3)
+    expect(replayLookup('d3c5f6f3')?.name, 'Tiger Dog Category');
+    expect(replayLookup('f5d6c3f3')?.name, 'Tiger Dog Category');
     // Tiger transposition (moves 3 & 5 swapped: f5 d6 c4 d3 c3 == Tiger)
     expect(replayLookup('f5d6c4d3c3')?.name, 'Tiger');
     // Cow, Buffalo, Rose-Bill, Snake

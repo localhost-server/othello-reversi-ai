@@ -37,6 +37,8 @@ const int kOpeningFxDurationMs = 1550;
     // --- Tiger family (base fiery amber-gold) ---
     case 'Tiger Category':
       return (primary: const Color(0xFFFFB703), secondary: const Color(0xFFFF5400), hueDeg: 0);
+    case 'Tiger Dog Category':
+      return (primary: const Color(0xFFFB923C), secondary: const Color(0xFF22D3EE), hueDeg: 0);
     case 'Tiger':
       return (primary: const Color(0xFFFF4D4F), secondary: const Color(0xFFFFD166), hueDeg: -20);
     case 'Stephenson':
@@ -169,6 +171,7 @@ Color openingAccentColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.rabbit => const Color(0xFF67E8F9),
       OpeningVisualKind.rose => const Color(0xFFFB7185),
       OpeningVisualKind.rocket => const Color(0xFFF59E0B),
+      OpeningVisualKind.dog => const Color(0xFFFB923C),
     };
 
 Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
@@ -184,6 +187,7 @@ Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.rabbit => const Color(0xFFFBBF24),
       OpeningVisualKind.rose => const Color(0xFFF59E0B),
       OpeningVisualKind.rocket => const Color(0xFF38BDF8),
+      OpeningVisualKind.dog => const Color(0xFF22D3EE),
     };
 
 /// Non-blocking futuristic opening callout overlay rendered over the Othello

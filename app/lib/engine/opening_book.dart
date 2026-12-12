@@ -14,6 +14,7 @@ enum OpeningVisualKind {
   rabbit,
   rose,
   rocket,
+  dog,
 }
 
 class OthelloOpening {
@@ -46,6 +47,7 @@ class OthelloOpening {
         OpeningVisualKind.rabbit => 'assets/images/openings/opening_rabbit.png',
         OpeningVisualKind.rose => 'assets/images/openings/opening_rose.png',
         OpeningVisualKind.rocket => 'assets/images/openings/opening_rocket.png',
+        OpeningVisualKind.dog => 'assets/images/openings/opening_dog.png',
         OpeningVisualKind.perpendicular ||
         OpeningVisualKind.diagonal ||
         OpeningVisualKind.parallel =>
@@ -87,6 +89,12 @@ const List<OthelloOpening> kOthelloOpenings = [
     name: 'Tiger Category',
     moves: 'f5d6c3',
     visual: OpeningVisualKind.tiger,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Tiger Dog Category',
+    moves: 'f5d6c3f3',
+    visual: OpeningVisualKind.dog,
   ),
   OthelloOpening(
     family: 'Perpendicular',
