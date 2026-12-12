@@ -149,6 +149,19 @@ class _SettingsStudioViewState extends State<SettingsStudioView> {
                         label: const Text('Board Split'),
                       ),
                       OutlinedButton.icon(
+                        onPressed: () => _playDemo(const BoardSpecialFx(
+                          kind: BoardFxKind.hyperBeam,
+                          originSq: 28,
+                          isBlackMover: true,
+                          crossRow: 3,
+                          crossCol: 4,
+                          label: 'HYPER BEAM!',
+                          durationMs: 1450,
+                        )),
+                        icon: const Icon(Icons.add_circle_outline, size: 16),
+                        label: const Text('Hyper Beam'),
+                      ),
+                      OutlinedButton.icon(
                         onPressed: () => _playDemo(BoardSpecialFx(
                           kind: BoardFxKind.crossfire,
                           originSq: 27,

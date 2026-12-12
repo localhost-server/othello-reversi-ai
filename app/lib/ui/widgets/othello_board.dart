@@ -14,6 +14,7 @@ enum BoardFxKind {
   fullEdge,
   fortress,
   powerLine,
+  hyperBeam,
   diagonalSlash,
   crossfire,
   megaFlip,
@@ -34,6 +35,8 @@ class BoardSpecialFx {
     this.edge,
     this.lineIsRow = true,
     this.lineIndex = 3,
+    this.crossRow,
+    this.crossCol,
     this.isMainDiag = true,
     this.label,
     this.flipCount = 0,
@@ -47,6 +50,8 @@ class BoardSpecialFx {
   final BoardEdge? edge;
   final bool lineIsRow;
   final int lineIndex;
+  final int? crossRow;
+  final int? crossCol;
   final bool isMainDiag;
   final String? label;
   final int flipCount;
@@ -66,17 +71,21 @@ final BigInt _kMainDiagMask =
 final BigInt _kAntiDiagMask =
     bitAt(7) | bitAt(14) | bitAt(21) | bitAt(28) | bitAt(35) | bitAt(42) | bitAt(49) | bitAt(56);
 
-(bool isRow, int index)? _newlyCompletedInteriorLine(BigInt oldSide, BigInt newSide) {
+int? _newlyCompletedInteriorRow(BigInt oldSide, BigInt newSide) {
   for (var r = 1; r <= 6; r++) {
     final mask = _kTopEdgeMask << (r * 8);
     if ((oldSide & mask) != mask && (newSide & mask) == mask) {
-      return (true, r);
+      return r;
     }
   }
+  return null;
+}
+
+int? _newlyCompletedInteriorCol(BigInt oldSide, BigInt newSide) {
   for (var c = 1; c <= 6; c++) {
     final mask = _kLeftEdgeMask << c;
     if ((oldSide & mask) != mask && (newSide & mask) == mask) {
-      return (false, c);
+      return c;
     }
   }
   return null;
@@ -226,17 +235,30 @@ BoardSpecialFx? detectSpecialBoardFx({
     );
   }
 
-  // Interior end-to-end horizontal row (2..7) or vertical column (B..G) completed!
-  final completedLine = _newlyCompletedInteriorLine(oldMe, newMe);
-  if (completedLine != null) {
-    final (isRow, idx) = completedLine;
+  // Interior end-to-end horizontal row (2..7) and/or vertical column (B..G) completed!
+  final completedRow = _newlyCompletedInteriorRow(oldMe, newMe);
+  final completedCol = _newlyCompletedInteriorCol(oldMe, newMe);
+  if (completedRow != null && completedCol != null) {
+    return BoardSpecialFx(
+      kind: BoardFxKind.hyperBeam,
+      originSq: moveSq,
+      isBlackMover: blackMoved,
+      flippedMask: flippedMask,
+      crossRow: completedRow,
+      crossCol: completedCol,
+      label: 'HYPER BEAM!',
+      flipCount: flipCount,
+      durationMs: 1450,
+    );
+  }
+  if (completedRow != null || completedCol != null) {
     return BoardSpecialFx(
       kind: BoardFxKind.powerLine,
       originSq: moveSq,
       isBlackMover: blackMoved,
       flippedMask: flippedMask,
-      lineIsRow: isRow,
-      lineIndex: idx,
+      lineIsRow: completedRow != null,
+      lineIndex: completedRow ?? completedCol!,
       label: 'BOARD SPLIT!',
       flipCount: flipCount,
       durationMs: 1250,
@@ -773,6 +795,10 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
       case BoardFxKind.fourCornerCrown:
         SoundEffects.play('place', volume: 0.75);
         SoundEffects.play('corner', volume: 0.92, rate: fx.kind == BoardFxKind.fourCornerCrown ? 1.08 : 1.0);
+      case BoardFxKind.hyperBeam:
+        SoundEffects.play('place', volume: 0.78);
+        SoundEffects.play('surge', volume: 0.90, rate: 1.06);
+        SoundEffects.play('edge', volume: 0.95, rate: 1.12);
       case BoardFxKind.fullEdge:
       case BoardFxKind.fortress:
       case BoardFxKind.powerLine:
@@ -1088,6 +1114,7 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                         BoardFxKind.powerLine => spec.primaryAccent,
                         BoardFxKind.cornerCapture ||
                         BoardFxKind.fourCornerCrown ||
+                        BoardFxKind.hyperBeam ||
                         BoardFxKind.victoryBurst =>
                           const Color(0xFFFFD166),
                         BoardFxKind.trapPunished || BoardFxKind.crossfire =>
@@ -1716,6 +1743,108 @@ class _SpecialEventFxPainter extends CustomPainter {
             ..color = gold.withValues(alpha: 0.85 * fade),
         );
         _drawParticleSparks(canvas, c, cell, gold, spec.primaryAccent, 8, 2.2, fade);
+      }
+    } else if (fx.kind == BoardFxKind.hyperBeam) {
+      final rIdx = fx.crossRow ?? (fx.originSq ~/ 8);
+      final cIdx = fx.crossCol ?? (fx.originSq % 8);
+      final cx = (cIdx + 0.5) * cell;
+      final cy = (rIdx + 0.5) * cell;
+      final hub = Offset(cx, cy);
+      final sweep = Curves.easeOutCubic.transform(t.clamp(0.0, 0.55) / 0.55);
+
+      final targets = [
+        Offset(cell * 0.15, cy), // Left edge
+        Offset(size.width - cell * 0.15, cy), // Right edge
+        Offset(cx, cell * 0.15), // Top edge
+        Offset(cx, size.height - cell * 0.15), // Bottom edge
+      ];
+
+      final beamBloom = Paint()
+        ..color = spec.primaryAccent.withValues(alpha: 0.85 * fade)
+        ..strokeWidth = cell * 0.62 * fade
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
+      final beamGold = Paint()
+        ..color = const Color(0xFFFFD166).withValues(alpha: 0.88 * fade)
+        ..strokeWidth = cell * 0.24 * fade
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+      final beamCore = Paint()
+        ..color = Colors.white.withValues(alpha: 0.98 * fade)
+        ..strokeWidth = 3.6 * fade
+        ..strokeCap = StrokeCap.round;
+
+      // 4 blazing cruciform beams erupting outward from hub to all 4 edges
+      for (final edgePt in targets) {
+        final tip = Offset.lerp(hub, edgePt, sweep)!;
+        canvas.drawLine(hub, tip, beamBloom);
+        canvas.drawLine(hub, tip, beamGold);
+        canvas.drawLine(hub, tip, beamCore);
+      }
+
+      // Supernova hub flash at intersection disc
+      final hubEase = Curves.easeOutQuart.transform(t);
+      canvas.drawCircle(
+        hub,
+        cell * (0.55 + 2.4 * hubEase),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.2 * fade
+          ..color = const Color(0xFFFFD166).withValues(alpha: 0.9 * fade)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+
+      // Ring pulses along all 15 discs of the horizontal + vertical cross
+      for (var i = 0; i < 8; i++) {
+        final rowSq = rIdx * 8 + i;
+        final colSq = i * 8 + cIdx;
+        for (final sq in [rowSq, colSq]) {
+          canvas.drawCircle(
+            _cellCenter(sq, cell),
+            cell * (0.42 + 0.22 * t),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.2 * fade
+              ..color = spec.primaryAccent.withValues(alpha: 0.88 * fade),
+          );
+        }
+      }
+
+      // 4-Edge wall impact explosions + perimeter flash once beams hit all 4 edges!
+      if (t >= 0.28) {
+        final impactT = ((t - 0.28) / 0.72).clamp(0.0, 1.0);
+        final impactFade = (1.0 - impactT).clamp(0.0, 1.0);
+        final impactEase = Curves.easeOutCubic.transform(impactT);
+        for (final edgePt in targets) {
+          canvas.drawCircle(
+            edgePt,
+            cell * (0.35 + 2.2 * impactEase),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3.4 * impactFade
+              ..color = const Color(0xFFFFD166).withValues(alpha: 0.9 * impactFade)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          );
+          _drawParticleSparks(
+            canvas,
+            edgePt,
+            cell,
+            const Color(0xFFFFD166),
+            spec.primaryAccent,
+            10,
+            2.1,
+            impactFade,
+          );
+        }
+        // Subtle 4-edge perimeter surge frame
+        canvas.drawRect(
+          Rect.fromLTWH(2, 2, size.width - 4, size.height - 4),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.5 * impactFade
+            ..color = spec.primaryAccent.withValues(alpha: 0.72 * impactFade)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        );
       }
     } else if (fx.kind == BoardFxKind.powerLine) {
       final sweep = Curves.easeOutCubic.transform(t.clamp(0.0, 0.76) / 0.76);

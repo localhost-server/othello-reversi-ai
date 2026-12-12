@@ -614,4 +614,56 @@ void main() {
     expect(find.text('BOARD SPLIT!'), findsNothing);
     expect(tester.widget<OthelloBoardWidget>(board).interactive, isTrue);
   });
+
+  testWidgets('Simultaneous horizontal + vertical interior board split triggers HYPER BEAM and holds turn',
+      (tester) async {
+    AppThemeStore.instance.resetForTesting();
+    final engine = createOthelloEngine();
+    // Intersection E4 (sq 28 = row 3, col 4):
+    // Row 4 (24..31): Black on 24..26, 30..31; White on 27, 29.
+    // Col E (4,12,20,28,36,44,52,60): Black on 4, 12, 44, 52, 60; White on 20, 36.
+    // Playing E4 (sq 28) flips 27, 29, 20, 36 -> owns ALL 8 of Row 4 AND ALL 8 of Col E at once!
+    // Add White on 35 (D5) so White has a legal reply at C5 (sq 34) / C4 etc.
+    final initBlack = bitAt(24) |
+        bitAt(25) |
+        bitAt(26) |
+        bitAt(30) |
+        bitAt(31) |
+        bitAt(4) |
+        bitAt(12) |
+        bitAt(44) |
+        bitAt(52) |
+        bitAt(60);
+    final initWhite = bitAt(27) | bitAt(29) | bitAt(20) | bitAt(36) | bitAt(35);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.passAndPlay,
+          format: GameFormat.standard5m,
+          timeControl: const TimeControl(baseMs: 3000, incrementMs: 0),
+          initialBlack: initBlack,
+          initialWhite: initWhite,
+          initialTurn: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+    await tester.ensureVisible(cells.at(28)); // E4 completes Row 4 + Col E simultaneously!
+    await tester.pump();
+    await tester.tap(cells.at(28));
+    await tester.pump();
+
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('HYPER BEAM!'), findsOneWidget);
+    expect(tester.widget<OthelloBoardWidget>(board).interactive, isFalse);
+
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.text('HYPER BEAM!'), findsNothing);
+    expect(tester.widget<OthelloBoardWidget>(board).interactive, isTrue);
+  });
 }
