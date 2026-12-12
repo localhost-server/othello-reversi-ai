@@ -398,7 +398,7 @@ void main() {
     expect(find.text('PASS'), findsNothing);
   });
 
-  testWidgets('GameScreen enforces 0.75s gap before AI move and Undo recovers cleanly from timeout',
+  testWidgets('GameScreen enforces 0.75s AI gap, never rewinds clock on Undo, and pauses clock in background',
       (tester) async {
     final engine = createOthelloEngine();
     await tester.pumpWidget(
@@ -409,12 +409,17 @@ void main() {
           format: GameFormat.standard5m,
           cpuLevel: 1, // Club
           humanColor: PlayerColor.black,
-          timeControl: const TimeControl(baseMs: 1500, incrementMs: 0),
+          timeControl: const TimeControl(baseMs: 3000, incrementMs: 0),
         ),
       ),
     );
     await tester.pump();
-    expect(find.text('0:02'), findsNWidgets(2));
+    expect(find.text('0:03'), findsNWidgets(2));
+
+    // Spend 1.0s on Black's clock (3000ms -> 2000ms = 0:02) before making a move.
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(find.text('0:02'), findsOneWidget);
+    expect(find.text('0:03'), findsOneWidget);
 
     final board = find.byType(OthelloBoardWidget);
     final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
@@ -428,28 +433,41 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('AI thinking...'), findsOneWidget);
 
-    // After 0.75s gap completes, AI plays and White's 1.5s clock ticked down to 0:01 while Black remains 0:02.
+    // After 0.75s gap completes, AI plays and White's 3.0s clock ticked down while Black stays 0:02.
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pump();
     expect(find.text('AI thinking...'), findsNothing);
-    expect(find.text('4 discs'), findsNothing); // Both moves (human + AI) updated disc counts.
-    expect(find.text('0:01'), findsOneWidget); // White deducted 0.5s -> 1.0s (0:01)
-    expect(find.text('0:02'), findsOneWidget); // Black still has 1.5s (0:02)
+    expect(find.text('0:02'), findsOneWidget); // Black spent 1s -> 2.0s (0:02)
 
-    // Let Black's 1500ms clock expire -> 'White wins on time'.
-    await tester.pump(const Duration(milliseconds: 1750));
-    expect(find.text('White wins on time'), findsOneWidget);
+    // Spend another 1.0s on Black's clock (2000ms -> 1000ms = 0:01).
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(find.text('0:01'), findsOneWidget);
 
-    // Tapping Undo restores previous move & clock so game stays live instead of re-expiring.
+    // Tapping Undo reverts the board moves WITHOUT rewinding Black's clock back to 0:03!
     await tester.ensureVisible(find.text('Undo'));
     await tester.pump();
     await tester.tap(find.text('Undo'));
     await tester.pump();
+    expect(find.text('0:01'), findsOneWidget); // Black clock did NOT roll back!
+
+    // Backgrounding the app must pause the clock completely (even after 5 full seconds).
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('0:01'), findsOneWidget);
     expect(find.text('White wins on time'), findsNothing);
 
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('White wins on time'), findsNothing);
+    // Returning to foreground resumes the clock; after 1.25s Black times out.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 1250));
+    expect(find.text('White wins on time'), findsOneWidget);
+
+    // After a timeout loss, Undo is disabled and cannot rewind the expired clock.
+    await tester.ensureVisible(find.text('Undo'));
+    await tester.pump();
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    expect(find.text('White wins on time'), findsOneWidget);
   });
 
   testWidgets('Omni AI Assistant highlights recommended move in red and toggles cleanly',

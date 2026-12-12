@@ -441,7 +441,7 @@ class PuzzleRunnerScreen extends StatefulWidget {
   State<PuzzleRunnerScreen> createState() => _PuzzleRunnerScreenState();
 }
 
-class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
+class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBindingObserver {
   late int _currentIndex;
   late BigInt _black;
   late BigInt _white;
@@ -454,6 +454,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
   bool _won = false;
   bool _holdingPass = false;
   bool _holdingFx = false;
+  bool _appInBackground = false;
   bool _aiThinking = false;
   bool _showHint = false;
   Map<int, int>? _scores;
@@ -484,13 +485,20 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentIndex = widget.initialIndex;
     SolvedPuzzleStore.instance.ensureLoaded();
     _initPuzzle();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appInBackground = state != AppLifecycleState.resumed;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _autoAdvanceTimer?.cancel();
     _passTimer?.cancel();
@@ -529,7 +537,7 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> {
 
     if (widget.timed) {
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (_finished || _holdingPass || _holdingFx || !mounted) return;
+        if (_finished || _holdingPass || _holdingFx || _appInBackground || !mounted) return;
         setState(() {
           _elapsedSec++;
           if (_elapsedSec >= _currentPuzzle.timeLimitSec) {

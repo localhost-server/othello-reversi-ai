@@ -49,7 +49,7 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> {
+class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   late BigInt _black;
   late BigInt _white;
   late PlayerColor _turn;
@@ -62,6 +62,8 @@ class _GameScreenState extends State<GameScreen> {
   bool _cpuThinking = false;
   bool _holdingPass = false;
   bool _holdingFx = false;
+  bool _appInBackground = false;
+  bool _inOverlayScreen = false;
   String? _passBanner;
   bool _showHeatmap = false;
   bool _showEvalBar = true;
@@ -74,7 +76,7 @@ class _GameScreenState extends State<GameScreen> {
   String _statusNote = '';
   int _matchGeneration = 0;
 
-  final List<({BigInt black, BigInt white, PlayerColor turn, int? lastMove, int blackTimeMs, int whiteTimeMs})> _snapshots = [];
+  final List<({BigInt black, BigInt white, PlayerColor turn, int? lastMove})> _snapshots = [];
   final List<MoveHistoryEntry> _history = [];
   int? _reviewIndex;
   Timer? _clockTimer;
@@ -84,11 +86,18 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _resetGame();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appInBackground = state != AppLifecycleState.resumed;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clockTimer?.cancel();
     _passTimer?.cancel();
     _fxHoldTimer?.cancel();
@@ -149,8 +158,6 @@ class _GameScreenState extends State<GameScreen> {
       white: _white,
       turn: _turn,
       lastMove: _lastMove,
-      blackTimeMs: _blackTimeMs,
-      whiteTimeMs: _whiteTimeMs,
     ));
     _updateEval();
     _startClock();
@@ -161,7 +168,9 @@ class _GameScreenState extends State<GameScreen> {
   void _startClock() {
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (_finished || _holdingPass || _holdingFx || !mounted) return;
+      if (_finished || _holdingPass || _holdingFx || _appInBackground || _inOverlayScreen || !mounted) {
+        return;
+      }
       setState(() {
         if (_turn == PlayerColor.black) {
           _blackTimeMs = (_blackTimeMs - 250).clamp(0, 3600000);
@@ -195,8 +204,11 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  bool get _timedOut => _finished && !_resigned && _resignWinner != null;
+
   bool get _canModifyHistory =>
       widget.mode != MatchMode.online &&
+      !_timedOut &&
       !_cpuThinking &&
       !_holdingPass &&
       !_holdingFx &&
@@ -226,8 +238,7 @@ class _GameScreenState extends State<GameScreen> {
     _white = snap.white;
     _turn = snap.turn;
     _lastMove = snap.lastMove;
-    _blackTimeMs = snap.blackTimeMs > 0 ? snap.blackTimeMs : 5000;
-    _whiteTimeMs = snap.whiteTimeMs > 0 ? snap.whiteTimeMs : 5000;
+    // Never rewind either player's clock on Undo — spent thinking time stays spent.
     _matchGeneration++;
     _cpuThinking = false;
     _passTimer?.cancel();
@@ -479,8 +490,6 @@ class _GameScreenState extends State<GameScreen> {
       white: _white,
       turn: _turn,
       lastMove: _lastMove,
-      blackTimeMs: _blackTimeMs,
-      whiteTimeMs: _whiteTimeMs,
     ));
     _history.add(MoveHistoryEntry(
       sq: sq,
@@ -605,10 +614,17 @@ class _GameScreenState extends State<GameScreen> {
           IconButton(
             tooltip: 'Themes & Effects',
             icon: const Icon(Icons.palette_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
+            onPressed: () async {
+              _inOverlayScreen = true;
+              try {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                );
+              } finally {
+                _inOverlayScreen = false;
+              }
+            },
           ),
           IconButton(
             tooltip: 'Restart',
