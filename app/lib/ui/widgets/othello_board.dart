@@ -760,6 +760,7 @@ class OthelloBoardWidget extends StatefulWidget {
     this.suppressSpecialFx = false,
     this.openingFx,
     this.openingFxSerial = 0,
+    this.openingFxDelayMs = 0,
   });
 
   final BigInt black;
@@ -783,6 +784,7 @@ class OthelloBoardWidget extends StatefulWidget {
   final bool suppressSpecialFx;
   final OthelloOpening? openingFx;
   final int openingFxSerial;
+  final int openingFxDelayMs;
 
   @override
   State<OthelloBoardWidget> createState() => _OthelloBoardWidgetState();
@@ -1292,6 +1294,7 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                   child: OpeningFxOverlay(
                     opening: widget.openingFx,
                     serial: widget.openingFxSerial,
+                    delayMs: widget.openingFxDelayMs,
                   ),
                 ),
               if (widget.passBanner != null)

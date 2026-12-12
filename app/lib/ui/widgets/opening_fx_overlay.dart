@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/opening_book.dart';
+
+const int kOpeningFxDurationMs = 1550;
 
 Color openingAccentColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.perpendicular => const Color(0xFF22D3EE),
@@ -40,10 +43,12 @@ class OpeningFxOverlay extends StatefulWidget {
     super.key,
     required this.opening,
     required this.serial,
+    this.delayMs = 0,
   });
 
   final OthelloOpening? opening;
   final int serial;
+  final int delayMs;
 
   @override
   State<OpeningFxOverlay> createState() => _OpeningFxOverlayState();
@@ -53,20 +58,36 @@ class _OpeningFxOverlayState extends State<OpeningFxOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   OthelloOpening? _displayOpening;
+  Timer? _delayTimer;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1550),
+      duration: const Duration(milliseconds: kOpeningFxDurationMs),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
           setState(() => _displayOpening = null);
         }
       });
     if (widget.opening != null && widget.serial > 0) {
-      _displayOpening = widget.opening;
+      _scheduleOpening(widget.opening!, widget.delayMs);
+    }
+  }
+
+  void _scheduleOpening(OthelloOpening op, int delayMs) {
+    _delayTimer?.cancel();
+    _controller.stop();
+    if (delayMs > 0) {
+      _displayOpening = null;
+      _delayTimer = Timer(Duration(milliseconds: delayMs), () {
+        if (!mounted) return;
+        setState(() => _displayOpening = op);
+        _controller.forward(from: 0.0);
+      });
+    } else {
+      _displayOpening = op;
       _controller.forward(from: 0.0);
     }
   }
@@ -75,6 +96,7 @@ class _OpeningFxOverlayState extends State<OpeningFxOverlay>
   void didUpdateWidget(covariant OpeningFxOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.opening == null) {
+      _delayTimer?.cancel();
       if (_displayOpening != null) {
         _controller.stop();
         _displayOpening = null;
@@ -82,13 +104,13 @@ class _OpeningFxOverlayState extends State<OpeningFxOverlay>
       return;
     }
     if (widget.serial != oldWidget.serial) {
-      _displayOpening = widget.opening;
-      _controller.forward(from: 0.0);
+      _scheduleOpening(widget.opening!, widget.delayMs);
     }
   }
 
   @override
   void dispose() {
+    _delayTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }

@@ -79,6 +79,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   OthelloOpening? _activeOpening;
   OthelloOpening? _openingFx;
   int _openingFxSerial = 0;
+  int _openingFxDelayMs = 0;
+  bool _precachedOpenings = false;
 
   final List<({BigInt black, BigInt white, PlayerColor turn, int? lastMove})> _snapshots = [];
   final List<MoveHistoryEntry> _history = [];
@@ -92,6 +94,23 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _resetGame();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_precachedOpenings) {
+      _precachedOpenings = true;
+      for (final kind in OpeningVisualKind.values) {
+        final sample = kOthelloOpenings.cast<OthelloOpening?>().firstWhere(
+              (o) => o?.visual == kind && o?.emblemAsset != null,
+              orElse: () => null,
+            );
+        if (sample?.emblemAsset != null) {
+          precacheImage(AssetImage(sample!.emblemAsset!), context);
+        }
+      }
+    }
   }
 
   @override
@@ -499,6 +518,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       turn: _turn,
       lastMove: _lastMove,
     ));
+    var triggeredOpening = false;
     if (widget.format != GameFormat.xot) {
       final detected = detectOpeningForSnapshots(widget.engine, _snapshots);
       if (detected != null) {
@@ -506,6 +526,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             _activeOpening?.name != detected.opening.name;
         _activeOpening = detected.opening;
         if (isNewOpening && AppThemeStore.instance.fxEnabled) {
+          triggeredOpening = true;
           _openingFx = detected.opening;
           _openingFxSerial++;
           SoundEffects.play(
@@ -534,7 +555,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         moveSq: sq,
         gameFinished: false,
       );
-      final holdMs = totalBlockingFxMs(fxSequence);
+      final boardHoldMs = totalBlockingFxMs(fxSequence);
+      // Chain any newly triggered opening hologram AFTER board milestone FX (zero overlap)
+      // and hold BOTH clocks & the next player's/AI's turn until every animation finishes!
+      _openingFxDelayMs = triggeredOpening ? boardHoldMs : 0;
+      final totalHoldMs = boardHoldMs + (triggeredOpening ? kOpeningFxDurationMs : 0);
 
       void continueTurn() {
         if (forcedPass) {
@@ -554,11 +579,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
         }
       }
 
-      if (!forcedPass && holdMs > 0) {
-        // Freeze both clocks & hold the next player's turn until EVERY combo animation finishes.
+      if (!forcedPass && totalHoldMs > 0) {
+        // Freeze both clocks & hold the next player's turn until EVERY combo & opening animation finishes.
         _holdingFx = true;
         _fxHoldTimer?.cancel();
-        _fxHoldTimer = Timer(Duration(milliseconds: holdMs + 60), () {
+        _fxHoldTimer = Timer(Duration(milliseconds: totalHoldMs + 60), () {
           if (!mounted || _finished) return;
           setState(() {
             _holdingFx = false;
@@ -796,6 +821,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     humanColor: widget.mode == MatchMode.passAndPlay ? null : widget.humanColor,
                     openingFx: _reviewIndex == null ? _openingFx : null,
                     openingFxSerial: _openingFxSerial,
+                    openingFxDelayMs: _openingFxDelayMs,
                     onSquareTap: (sq) => setState(() {
                       if (_reviewIndex != null) {
                         _resumeFromSnapshot(_reviewIndex!, triggerCpu: false);

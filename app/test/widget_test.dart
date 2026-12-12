@@ -440,12 +440,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('AI thinking...'), findsOneWidget);
 
-    // After 0.75s gap completes, AI plays and White's 3.0s clock ticked down while Black stays 0:02.
+    // After 0.75s gap completes, AI plays move 2 (triggers a 1.55s opening animation that freezes clocks).
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pump();
     expect(find.text('AI thinking...'), findsNothing);
     expect(find.text('0:02'), findsOneWidget); // Black spent 1s -> 2.0s (0:02)
+
+    // Wait for the move-2 opening animation hold (1610ms) to complete; clocks stay frozen during it!
+    await tester.pump(const Duration(milliseconds: 1650));
+    expect(find.text('0:02'), findsOneWidget); // Still 0:02 because clocks froze during opening FX!
 
     // Spend another 1.0s on Black's clock (2000ms -> 1000ms = 0:01).
     await tester.pump(const Duration(milliseconds: 1000));
@@ -879,7 +883,12 @@ void main() {
     expect(find.text('PERPENDICULAR OPENING'), findsOneWidget);
     expect(find.text('Perpendicular Opening'), findsOneWidget);
 
-    // Let opening banner settle cleanly.
+    // Mid-animation, taps must be held so the next move cannot cut off the opening animation.
+    await play('C3');
+    expect(find.text('TIGER CATEGORY OPENING'), findsNothing);
+    expect(find.text('PERPENDICULAR OPENING'), findsOneWidget);
+
+    // Let opening banner & hold (1550+60ms) settle cleanly.
     await tester.pump(const Duration(milliseconds: 1450));
     expect(find.text('PERPENDICULAR OPENING'), findsNothing);
     expect(find.text('Perpendicular Opening'), findsOneWidget);
@@ -890,6 +899,10 @@ void main() {
     expect(find.text('TIGER CATEGORY OPENING'), findsOneWidget);
     expect(find.text('Perpendicular · Tiger Category'), findsOneWidget);
 
+    // Wait for Tiger Category opening hold to finish before next move plays.
+    await tester.pump(const Duration(milliseconds: 1450));
+    expect(find.text('TIGER CATEGORY OPENING'), findsNothing);
+
     await play('C4');
     await play('D3'); // Tiger!
     await tester.pump(const Duration(milliseconds: 250));
@@ -897,7 +910,7 @@ void main() {
     expect(find.text('Perpendicular · Tiger'), findsOneWidget);
 
     // Wait for bounded animation controller to finish cleanly.
-    await tester.pump(const Duration(milliseconds: 1600));
+    await tester.pump(const Duration(milliseconds: 1650));
     expect(find.text('TIGER OPENING'), findsNothing);
     expect(find.text('Perpendicular · Tiger'), findsOneWidget);
   });
