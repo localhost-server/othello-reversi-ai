@@ -357,20 +357,29 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                       leading: _rankBadge(p.level),
-                      title: Row(
+                      title: Text(
+                        p.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: r.isApex ? 17.5 : 16,
+                          fontWeight: r.isApex ? FontWeight.w800 : FontWeight.w700,
+                          letterSpacing: r.isApex ? 0.6 : 0.1,
+                          color: r.isApex ? const Color(0xFFFFF5DC) : null,
+                        ),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            p.name,
-                            style: TextStyle(
-                              fontSize: r.isApex ? 17.5 : 16,
-                              fontWeight: r.isApex ? FontWeight.w800 : FontWeight.w700,
-                              letterSpacing: r.isApex ? 0.6 : 0.1,
-                              color: r.isApex ? const Color(0xFFFFF5DC) : null,
+                          if (selected)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Icon(Icons.check_circle, color: accent, size: 18),
                             ),
-                          ),
-                          const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            width: 52,
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(vertical: 3),
                             decoration: BoxDecoration(
                               color: accent.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(999),
@@ -389,16 +398,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (selected)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: Icon(Icons.check_circle, color: accent, size: 18),
-                            ),
+                          const SizedBox(width: 8),
                           Icon(Icons.play_arrow_rounded, color: accent),
                         ],
                       ),
