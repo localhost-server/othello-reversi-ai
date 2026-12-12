@@ -1,4 +1,20 @@
-# Othello Reversi AI (Rust Neural Bitboard Engine + Flutter)
+<p align="center">
+  <img src="docs/assets/othello-icon-512.png" width="128" alt="Othello Reversi AI Icon" />
+</p>
+
+<h1 align="center">Othello Reversi AI</h1>
+
+<p align="center">
+  <strong>100% Offline Neural Bitboard Othello / Reversi for Android</strong><br />
+  7 Prestige AI Tiers &middot; Omni Apex Engine &middot; 9.7 MB Standalone APK &middot; Zero Ads &middot; Open Source (GNU GPLv3)
+</p>
+
+<p align="center">
+  <a href="https://github.com/localhost-server/othello-reversi-ai/releases/latest"><img src="https://img.shields.io/github/v/release/localhost-server/othello-reversi-ai?style=flat-square&color=00d2d3" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="GNU GPLv3 License" /></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fadd%2Fhttps%3A%2F%2Fgithub.com%2Flocalhost-server%2Fothello-reversi-ai"><img src="https://img.shields.io/badge/Obtainium-1--Click%20Auto--Update-8b5cf6?style=flat-square" alt="Add to Obtainium" /></a>
+  <a href="https://localhost-server.github.io/blogs/posts/othello-reversi-ai/"><img src="https://img.shields.io/badge/Engineering-Blog%20Post-f59e0b?style=flat-square" alt="Engineering Blog Post" /></a>
+</p>
 
 An original, ad-free, open-source (**GNU GPLv3**) **Othello / Reversi** application powered by a **100% pure-Rust** 64-bit bitboard & Edax-pattern neural AI engine (`cdylib` via `dart:ffi`) and a **Flutter** Vulkan Impeller UI, compiled natively on Android into a compact **9.7 MB** ARM64 Release APK.
 
