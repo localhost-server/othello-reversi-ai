@@ -2,9 +2,11 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../engine/opening_book.dart';
 import '../../engine/othello_types.dart';
 import '../../theme/app_theme_store.dart';
 import '../../theme/sound_effects.dart';
+import 'opening_fx_overlay.dart';
 
 enum BoardFxKind {
   flipGlow,
@@ -756,6 +758,8 @@ class OthelloBoardWidget extends StatefulWidget {
     this.gameFinished = false,
     this.humanColor,
     this.suppressSpecialFx = false,
+    this.openingFx,
+    this.openingFxSerial = 0,
   });
 
   final BigInt black;
@@ -777,6 +781,8 @@ class OthelloBoardWidget extends StatefulWidget {
   final bool gameFinished;
   final PlayerColor? humanColor;
   final bool suppressSpecialFx;
+  final OthelloOpening? openingFx;
+  final int openingFxSerial;
 
   @override
   State<OthelloBoardWidget> createState() => _OthelloBoardWidgetState();
@@ -1279,6 +1285,13 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
                         ),
                       );
                     },
+                  ),
+                ),
+              if (AppThemeStore.instance.fxEnabled && widget.openingFx != null)
+                Positioned.fill(
+                  child: OpeningFxOverlay(
+                    opening: widget.openingFx,
+                    serial: widget.openingFxSerial,
                   ),
                 ),
               if (widget.passBanner != null)

@@ -800,4 +800,105 @@ void main() {
     expect(seq.last.kind, BoardFxKind.defeatPulse);
     expect(seq.last.label, 'DEFEAT');
   });
+
+  test('Opening book entries are all legal, unique, symmetry-invariant, and support transpositions', () {
+    final engine = createOthelloEngine();
+    final map = buildOpeningLookupMap(engine);
+    expect(map.length, kOthelloOpenings.length);
+
+    OthelloOpening? replayLookup(String moves) {
+      var b = kInitialBlack;
+      var w = kInitialWhite;
+      var turn = PlayerColor.black;
+      for (var i = 0; i + 1 < moves.length; i += 2) {
+        final sq = parseSquareName(moves.substring(i, i + 2));
+        final me = turn == PlayerColor.black ? b : w;
+        final opp = turn == PlayerColor.black ? w : b;
+        final app = engine.applyMove(me, opp, sq);
+        expect(app.flips != BigInt.zero, isTrue, reason: 'Illegal move $moves at $i');
+        if (turn == PlayerColor.black) {
+          b = app.nextMe;
+          w = app.nextOpp;
+        } else {
+          w = app.nextMe;
+          b = app.nextOpp;
+        }
+        turn = turn.opposite;
+      }
+      return lookupOpeningAtPosition(engine, b, w, turn);
+    }
+
+    // All 4 rotations/mirrors of Perpendicular Opening (including user screenshot E6 F4 & D3 C5)
+    for (final seq in ['f5d6', 'e6f4', 'd3c5', 'c4e3']) {
+      expect(replayLookup(seq)?.name, 'Perpendicular Opening', reason: seq);
+    }
+    // Diagonal & Parallel symmetries
+    expect(replayLookup('f5f6')?.name, 'Diagonal Opening');
+    expect(replayLookup('c4c3')?.name, 'Diagonal Opening');
+    expect(replayLookup('f5f4')?.name, 'Parallel Opening');
+    // Move-3 Cat Category (matching Othello Quest screenshot: 1. d3 2. c5 3. e6)
+    expect(replayLookup('d3c5e6')?.name, 'Cat Category');
+    // Tiger transposition (moves 3 & 5 swapped: f5 d6 c4 d3 c3 == Tiger)
+    expect(replayLookup('f5d6c4d3c3')?.name, 'Tiger');
+    // Cow, Buffalo, Rose-Bill, Snake
+    expect(replayLookup('c4c3d3c5d6')?.name, 'Cow');
+    expect(replayLookup('c4c3d3c5f6')?.name, 'Buffalo');
+    expect(replayLookup('c4c3d3c5b3')?.name, 'Snake (Peasant)');
+    expect(replayLookup('f5d6c3d3c4f4c5b3c2')?.name, 'Rose-Bill');
+  });
+
+  testWidgets('GameScreen triggers live Perpendicular and Tiger hologram animations and persistent pill',
+      (tester) async {
+    final engine = createOthelloEngine();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.passAndPlay,
+          format: GameFormat.standard5m,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final board = find.byType(OthelloBoardWidget);
+    final cells = find.descendant(of: board, matching: find.byType(GestureDetector));
+
+    Future<void> play(String sqName) async {
+      final sq = parseSquareName(sqName);
+      await tester.ensureVisible(cells.at(sq));
+      await tester.pump();
+      await tester.tap(cells.at(sq));
+      await tester.pump();
+    }
+
+    // Play 1. E6 2. F4 -> Perpendicular Opening (exact line from screenshot!)
+    await play('E6');
+    await play('F4');
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('PERPENDICULAR OPENING'), findsOneWidget);
+    expect(find.text('Perpendicular Opening'), findsOneWidget);
+
+    // Let opening banner settle cleanly.
+    await tester.pump(const Duration(milliseconds: 1450));
+    expect(find.text('PERPENDICULAR OPENING'), findsNothing);
+    expect(find.text('Perpendicular Opening'), findsOneWidget);
+
+    // Continue canonical Tiger (transpose of f5d6c3d3c4 under E6->F5 main-diagonal mirror: E6 F4 C3 C4 D3)
+    await play('C3'); // Tiger Category
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('TIGER CATEGORY OPENING'), findsOneWidget);
+    expect(find.text('Perpendicular · Tiger Category'), findsOneWidget);
+
+    await play('C4');
+    await play('D3'); // Tiger!
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('TIGER OPENING'), findsOneWidget);
+    expect(find.text('Perpendicular · Tiger'), findsOneWidget);
+
+    // Wait for bounded animation controller to finish cleanly.
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(find.text('TIGER OPENING'), findsNothing);
+    expect(find.text('Perpendicular · Tiger'), findsOneWidget);
+  });
 }

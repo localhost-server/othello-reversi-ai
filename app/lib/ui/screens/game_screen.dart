@@ -6,6 +6,7 @@ import '../../engine/engine.dart';
 import '../../theme/app_theme_store.dart';
 import '../../theme/sound_effects.dart';
 import '../widgets/accuracy_chart.dart';
+import '../widgets/opening_fx_overlay.dart';
 import '../widgets/othello_board.dart';
 import 'settings_screen.dart';
 
@@ -75,6 +76,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   Map<int, int>? _moveScores;
   String _statusNote = '';
   int _matchGeneration = 0;
+  OthelloOpening? _activeOpening;
+  OthelloOpening? _openingFx;
+  int _openingFxSerial = 0;
 
   final List<({BigInt black, BigInt white, PlayerColor turn, int? lastMove})> _snapshots = [];
   final List<MoveHistoryEntry> _history = [];
@@ -124,6 +128,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _assistMoveSq = null;
     _assistDeepening = false;
     _moveScores = null;
+    _activeOpening = null;
+    _openingFx = null;
     _blackTimeMs = widget.format == GameFormat.blitz1m
         ? 60000
         : widget.timeControl.baseMs;
@@ -255,6 +261,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _assistMoveSq = null;
     _assistDeepening = false;
     _statusNote = '';
+    _openingFx = null;
+    _activeOpening = detectOpeningForSnapshots(widget.engine, _snapshots)?.opening;
     _updateEval();
     _startClock();
     if (triggerCpu) {
@@ -491,6 +499,22 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       turn: _turn,
       lastMove: _lastMove,
     ));
+    if (widget.format != GameFormat.xot) {
+      final detected = detectOpeningForSnapshots(widget.engine, _snapshots);
+      if (detected != null) {
+        final isNewOpening = detected.snapshotIndex == _snapshots.length - 1 &&
+            _activeOpening?.name != detected.opening.name;
+        _activeOpening = detected.opening;
+        if (isNewOpening && AppThemeStore.instance.fxEnabled) {
+          _openingFx = detected.opening;
+          _openingFxSerial++;
+          SoundEffects.play(
+            detected.opening.isRootFamily ? 'edge' : 'corner',
+            volume: 0.55,
+          );
+        }
+      }
+    }
     _history.add(MoveHistoryEntry(
       sq: sq,
       mover: mover,
@@ -554,6 +578,52 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
+  Widget _openingBadgePill(OthelloOpening op) {
+    final accent = openingAccentColor(op.visual);
+    final emblem = op.emblemAsset;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.52), width: 1.0),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (emblem != null)
+            Image.asset(
+              emblem,
+              width: 16,
+              height: 16,
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+            )
+          else
+            Icon(
+              op.visual == OpeningVisualKind.diagonal
+                  ? Icons.north_east_rounded
+                  : (op.visual == OpeningVisualKind.parallel
+                      ? Icons.drag_handle_rounded
+                      : Icons.turn_right_rounded),
+              size: 14,
+              color: accent,
+            ),
+          const SizedBox(width: 5),
+          Text(
+            op.badgeLabel,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: accent,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final shown = _reviewIndex != null ? _snapshots[_reviewIndex!] : null;
@@ -561,6 +631,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final dispWhite = shown?.white ?? _white;
     final dispTurn = shown?.turn ?? _turn;
     final dispLast = shown?.lastMove ?? _lastMove;
+    final shownOpening = _reviewIndex != null
+        ? (widget.format == GameFormat.xot
+            ? null
+            : detectOpeningForSnapshots(widget.engine, _snapshots, upToIndex: _reviewIndex)?.opening)
+        : _activeOpening;
 
     final bCount = popCount64(dispBlack);
     final wCount = popCount64(dispWhite);
@@ -719,6 +794,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     passBanner: _passBanner,
                     gameFinished: _finished,
                     humanColor: widget.mode == MatchMode.passAndPlay ? null : widget.humanColor,
+                    openingFx: _reviewIndex == null ? _openingFx : null,
+                    openingFxSerial: _openingFxSerial,
                     onSquareTap: (sq) => setState(() {
                       if (_reviewIndex != null) {
                         _resumeFromSnapshot(_reviewIndex!, triggerCpu: false);
@@ -752,6 +829,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
+                      if (shownOpening != null) ...[
+                        const SizedBox(width: 8),
+                        _openingBadgePill(shownOpening),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 10),
