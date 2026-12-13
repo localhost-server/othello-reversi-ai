@@ -906,49 +906,66 @@ void main() {
     expect(replayLookup('f5f6')?.name, 'Diagonal Opening');
     expect(replayLookup('c4c3')?.name, 'Diagonal Opening');
     expect(replayLookup('f5f4')?.name, 'Parallel Opening');
-    // Move-3 Cat Category (matching Othello Quest screenshot: 1. d3 2. c5 3. e6)
+    // Verify complete 121-opening catalog size & uniqueness
+    expect(kOthelloOpenings.length, 121);
+    // Exact Rabbit (Move 5), Rose (Move 10), Wild Rabbit (Move 3), Dragon (Move 4)
+    expect(replayLookup('f5d6c5f4e3')?.name, 'Rabbit');
+    expect(replayLookup('c4e3f4c5d6f3e6c3d3e2')?.name, 'Rose');
+    expect(replayLookup('f5d6c5f4e3c6d3f6e6d7')?.name, 'Rose');
+    expect(replayLookup('f5d6c6')?.name, 'Wild Rabbit');
+    expect(replayLookup('f5d6c3f4')?.name, 'Dragon');
+    expect(replayLookup('f5d6c3f4f6d3f3b3')?.name, 'Fuujin');
+    // Move-3 Cat Category & Move-4 Tiger Dog Category
     expect(replayLookup('d3c5e6')?.name, 'Cat Category');
-    // Move-4 Tiger Dog Category (matching Othello Quest screenshot: 1. d3 2. c5 3. f6 4. f3 == f5 d6 c3 f3)
     expect(replayLookup('d3c5f6f3')?.name, 'Tiger Dog Category');
     expect(replayLookup('f5d6c3f3')?.name, 'Tiger Dog Category');
-    // Move-4 Dragon Category (matching 20:20 screenshot: 1. d3 2. c5 3. f6 4. e3 == f5 d6 c3 f4 == c4 e3 f6 c5)
-    expect(replayLookup('d3c5f6e3')?.name, 'Dragon Category');
-    expect(replayLookup('f5d6c3f4')?.name, 'Dragon Category');
-    expect(replayLookup('c4e3f6c5')?.name, 'Dragon Category');
-    expect(replayLookup('f5d6c3f4f6')?.name, 'Dragon');
-    expect(replayLookup('c4e3f6c5c3e6c6g6')?.name, 'Fuujin');
-    expect(replayLookup('f5d6c5')?.name, 'Rabbit Category');
-    expect(replayLookup('f5d6c6')?.name, 'Wild Rabbit Category');
+    // Horse, Mouse, Shrimp, Crayfish, Swallow
     expect(replayLookup('f5d6c5f4d3')?.name, 'Horse');
     expect(replayLookup('c4c5d6c3e6')?.name, 'Mouse');
     expect(replayLookup('f5f4e3f6d3')?.name, 'Mouse');
     expect(replayLookup('c4c5d6c3e6')?.emblemAsset, 'assets/images/openings/opening_mouse.png');
-    // Move-5 Shrimp (Ebi): f5 d6 c3 d3 c6 == c4 e3 f6 e6 f3
     expect(replayLookup('f5d6c3d3c6')?.name, 'Shrimp');
-    expect(replayLookup('c4e3f6e6f3')?.name, 'Shrimp');
-    // Tiger (Many Blacks), Mako Tiger, Banana (matching Dec 13 screenshots + canonical f5 lines)
-    expect(replayLookup('f5d6c3d3c4f4c5')?.name, 'Tiger (Many Blacks)');
-    expect(replayLookup('d3c5f6f5e6e3d6')?.name, 'Tiger (Many Blacks)');
+    expect(replayLookup('f5d6c3d3c5')?.name, 'Crayfish');
+    expect(replayLookup('c4e3f5b4f3')?.name, 'Swallow');
+    // Tiger (Many Blacks), Mako Tiger, Banana, Tama Plaza, Logistello
+    expect(replayLookup('f5d6c3d3c4f4c5')?.name, 'Tiger(Many Blacks)');
+    expect(replayLookup('d3c5f6f5e6e3d6')?.name, 'Tiger(Many Blacks)');
     expect(replayLookup('f5d6c3d3c4f4c5b5')?.name, 'Mako Tiger');
-    expect(replayLookup('e6f4c3c4d3d6e3e2')?.name, 'Mako Tiger');
     expect(replayLookup('f5d6c3d3c4f4c5b4')?.name, 'Banana');
-    expect(replayLookup('d3c5f6f5e6e3d6e7')?.name, 'Banana');
     expect(replayLookup('f5d6c3d3c4f4c5b4')?.emblemAsset, 'assets/images/openings/opening_banana.png');
-    // No Rabbit, Crane, Owaku, Sand Snake (matching Dec 13 screenshots + canonical lines)
+    expect(replayLookup('f5d6c3d3c4f4f6f3e6e7f7')?.name, 'Tama Plaza');
+    expect(replayLookup('f5d6c3d3c4f4f6f3e6e7c6')?.name, 'Logistello');
+    // No Rabbit, Crane, Owaku, Mimura, Ralle
     expect(replayLookup('f5d6c5b4')?.name, 'No Rabbit');
     expect(replayLookup('f5d6c5f4d7')?.name, 'Crane');
     expect(replayLookup('c4e3f4c5e2')?.name, 'Crane');
     expect(replayLookup('f5d6c5f4d7')?.emblemAsset, 'assets/images/openings/opening_crane.png');
     expect(replayLookup('f5d6c5f4e3f6f3')?.name, 'Owaku');
-    expect(replayLookup('c4e3f4c5d6c3c6')?.name, 'Owaku');
+    expect(replayLookup('f5d6c5f4e3d3')?.name, 'Mimura');
+    expect(replayLookup('c4e3f4c5d6e6')?.name, 'Mimura');
+    expect(replayLookup('f5d6c5f4e3c6d3f3')?.name, 'Ralle');
+    expect(replayLookup('c4e3f4c5d6f3e6c6')?.name, 'Ralle');
+    // Diagonal lines: Rose-v-Toth, Aircraft/Feldborg, Sailboat, Bat (Kling), Tank, Sand Snake
+    expect(replayLookup('c4c3d3c5d6f4f5')?.name, 'Rose-v-Toth');
+    expect(replayLookup('f5f6e6f4e3c5c4')?.name, 'Rose-v-Toth');
+    expect(replayLookup('c4c3d3c5d6f4f5d2b5')?.name, 'Aircraft/Feldborg');
+    expect(replayLookup('c4c3d3c5d6f4f5d2b5')?.emblemAsset, 'assets/images/openings/opening_aircraft.png');
+    expect(replayLookup('c4c3d3c5d6f4f5d2g4d7')?.name, 'Sailboat');
+    expect(replayLookup('c4c3d3c5d6f4f5d2g4d7')?.emblemAsset, 'assets/images/openings/opening_sailboat.png');
+    expect(replayLookup('c4c3d3c5d6f4b4e3b3')?.name, 'Bat (Kling Alternative)');
+    expect(replayLookup('c4c3d3c5d6f4b4c6b5b3b6e3c2a4a5a6d2')?.name, 'Bat (Kling Continuation)');
+    expect(replayLookup('f5f6e6f4e3c5c6d6e7')?.name, 'Tank');
+    expect(replayLookup('f5f6e6f4e3c5c6d6e7')?.emblemAsset, 'assets/images/openings/opening_tank.png');
     expect(replayLookup('c4c3d3c5b3f4c6')?.name, 'Sand Snake');
     expect(replayLookup('f5f6e6d6f7e3c6')?.name, 'Sand Snake');
-    // Tiger transposition (moves 3 & 5 swapped: f5 d6 c4 d3 c3 == Tiger)
+    // Deepest 21-ply F.A.T. Draw + Chicken + Tiger transposition
+    expect(replayLookup('c4e3f6e6f5c5c3c6d3d2e2b3c1c2b4a3a5b5a6a4a2')?.name, 'F.A.T. Draw');
+    expect(replayLookup('c4e3f6e6f5c5f4g6f7d6')?.name, 'Chicken');
+    expect(replayLookup('c4e3f6e6f5c5f4g6f7d6')?.emblemAsset, 'assets/images/openings/opening_chicken.png');
     expect(replayLookup('f5d6c4d3c3')?.name, 'Tiger');
-    // Cow, Buffalo, Rose-Bill, Snake
     expect(replayLookup('c4c3d3c5d6')?.name, 'Cow');
-    expect(replayLookup('c4c3d3c5f6')?.name, 'Buffalo');
-    expect(replayLookup('c4c3d3c5b3')?.name, 'Snake (Peasant)');
+    expect(replayLookup('c4c3d3c5f6')?.name, 'Buffalo/Kenichi Variation');
+    expect(replayLookup('c4c3d3c5b3')?.name, 'Snake/Peasant');
     expect(replayLookup('f5d6c3d3c4f4c5b3c2')?.name, 'Rose-Bill');
   });
 

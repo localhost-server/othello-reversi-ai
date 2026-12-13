@@ -13,26 +13,26 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFF10B981), secondary: const Color(0xFF38BDF8), hueDeg: 0);
     case 'Chimney':
       return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFF818CF8), hueDeg: 40);
-    case 'Heath (Tobidashi)':
+    case 'Heath/Tobidashi':
       return (primary: const Color(0xFF84CC16), secondary: const Color(0xFFFACC15), hueDeg: -48);
     case 'Heath-Chimney':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFFB7185), hueDeg: 145);
-    case 'Iwasaki':
+    case 'Iwasaki Variation':
       return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF22D3EE), hueDeg: 95);
 
     // --- Rose family (base ruby-crimson) ---
-    case 'Rose Category':
-      return (primary: const Color(0xFFFB7185), secondary: const Color(0xFFF59E0B), hueDeg: 0);
     case 'Rose':
-      return (primary: const Color(0xFFEC4899), secondary: const Color(0xFFC084FC), hueDeg: -24);
+      return (primary: const Color(0xFFEC4899), secondary: const Color(0xFFC084FC), hueDeg: 0);
     case 'Rose-Bill':
       return (primary: const Color(0xFFFBBF24), secondary: const Color(0xFFF97316), hueDeg: 38);
-    case 'Central Rose-Bill':
+    case 'Central Rose-Bill/Dead Draw':
       return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFF60A5FA), hueDeg: 185);
     case 'Tamenori':
       return (primary: const Color(0xFFA855F7), secondary: const Color(0xFFF472B6), hueDeg: 245);
-    case 'Rose-v-Tamenori':
+    case 'Rose-Birdie/Rose-Tamenori':
       return (primary: const Color(0xFF10B981), secondary: const Color(0xFFFDE047), hueDeg: 140);
+    case 'Rose-v-Toth':
+      return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFF38BDF8), hueDeg: 28);
     case 'Owaku':
       return (primary: const Color(0xFF8B5CF6), secondary: const Color(0xFF2DD4BF), hueDeg: 225);
 
@@ -41,20 +41,24 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFFFFB703), secondary: const Color(0xFFFF5400), hueDeg: 0);
     case 'Tiger Dog Category':
       return (primary: const Color(0xFFFB923C), secondary: const Color(0xFF22D3EE), hueDeg: 0);
-    case 'Dragon Category':
-      return (primary: const Color(0xFFEF4444), secondary: const Color(0xFFFBBF24), hueDeg: 0);
     case 'Dragon':
-      return (primary: const Color(0xFF06B6D4), secondary: const Color(0xFFFB7185), hueDeg: 175);
+      return (primary: const Color(0xFFEF4444), secondary: const Color(0xFFFBBF24), hueDeg: 0);
     case 'Fuujin':
       return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF38BDF8), hueDeg: 115);
     case 'Shrimp':
       return (primary: const Color(0xFFFB7185), secondary: const Color(0xFF22D3EE), hueDeg: 0);
+    case 'Crayfish':
+      return (primary: const Color(0xFFF97316), secondary: const Color(0xFFFACC15), hueDeg: 42);
     case 'Tiger':
       return (primary: const Color(0xFFFF4D4F), secondary: const Color(0xFFFFD166), hueDeg: -20);
-    case 'Tiger (Many Blacks)':
+    case 'Tiger(Many Blacks)':
       return (primary: const Color(0xFFFF9F1C), secondary: const Color(0xFFFB7185), hueDeg: -38);
     case 'Mako Tiger':
       return (primary: const Color(0xFF0EA5E9), secondary: const Color(0xFF38BDF8), hueDeg: 185);
+    case 'Tama Plaza':
+      return (primary: const Color(0xFFEC4899), secondary: const Color(0xFF22D3EE), hueDeg: 295);
+    case 'Logistello':
+      return (primary: const Color(0xFF2DD4BF), secondary: const Color(0xFF818CF8), hueDeg: 148);
     case 'Banana':
       return (primary: const Color(0xFFFACC15), secondary: const Color(0xFF2DD4BF), hueDeg: 0);
     case 'Stephenson':
@@ -63,70 +67,100 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFFA855F7), secondary: const Color(0xFFEC4899), hueDeg: 265);
     case 'Brightwell':
       return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF2DD4BF), hueDeg: 85);
-    case 'Aubrey / Tanaka':
+    case 'Aubrey/Tanaka':
       return (primary: const Color(0xFF3B82F6), secondary: const Color(0xFF67E8F9), hueDeg: 205);
     case 'Kung':
       return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFFFBBF24), hueDeg: 310);
     case 'No-Kung':
       return (primary: const Color(0xFF14B8A6), secondary: const Color(0xFF60A5FA), hueDeg: 135);
-    case "COMP'OTH":
+    case "Comp'Oth":
       return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFFFDE68A), hueDeg: 190);
-    case 'FJT':
-      return (primary: const Color(0xFFA3E635), secondary: const Color(0xFFF59E0B), hueDeg: 52);
     case 'Ishii':
       return (primary: const Color(0xFFD946EF), secondary: const Color(0xFF818CF8), hueDeg: 285);
     case 'Mainline Tiger':
       return (primary: const Color(0xFFFFD166), secondary: const Color(0xFFFFF3B0), hueDeg: 22);
+
+    // --- Sailboat, Aircraft, Chicken, Tank families ---
+    case 'Sailboat':
+      return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFFE0F2FE), hueDeg: 0);
+    case 'Swift Boat':
+      return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF22D3EE), hueDeg: -45);
+    case 'Sinking Boat':
+      return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFF818CF8), hueDeg: 155);
+    case 'Aircraft/Feldborg':
+      return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFFEC4899), hueDeg: 0);
+    case 'Chicken':
+      return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFEF4444), hueDeg: 0);
+    case 'Chicken Hook':
+      return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFFFACC15), hueDeg: 165);
+    case 'Chicken Straight':
+      return (primary: const Color(0xFF84CC16), secondary: const Color(0xFF22D3EE), hueDeg: 78);
+    case 'Chicken Upper':
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFFFB7185), hueDeg: 255);
+    case 'Tank':
+      return (primary: const Color(0xFF22C55E), secondary: const Color(0xFFFACC15), hueDeg: 0);
 
     // --- Cat family (base electric violet) ---
     case 'Cat Category':
       return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF22D3EE), hueDeg: 0);
     case 'Cat':
       return (primary: const Color(0xFFEC4899), secondary: const Color(0xFFFBBF24), hueDeg: 50);
-    case 'Perpendicular Wedge':
-      return (primary: const Color(0xFF06B6D4), secondary: const Color(0xFF3B82F6), hueDeg: -80);
     case 'Raccoon Dog':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFF34D399), hueDeg: 118);
 
     // --- Buffalo family (base electric blue) ---
-    case 'Buffalo':
+    case 'Buffalo/Kenichi Variation':
       return (primary: const Color(0xFF3B82F6), secondary: const Color(0xFF38BDF8), hueDeg: 0);
-    case 'Maruoka / Tanida Buffalo':
+    case 'Maruoka Buffalo':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFFB7185), hueDeg: 145);
-    case 'Diagonal Horse':
+    case 'Tanida Buffalo':
+      return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF2DD4BF), hueDeg: -95);
+    case 'Hokuriku Buffalo':
       return (primary: const Color(0xFFC084FC), secondary: const Color(0xFF22D3EE), hueDeg: 80);
 
     // --- Bat family (base crimson-magenta) ---
-    case 'Bat (Cambridge)':
+    case 'Cow Bat/Bat/Cambridge':
       return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFFA855F7), hueDeg: 0);
     case 'Heath-Bat':
       return (primary: const Color(0xFF10B981), secondary: const Color(0xFFA3E635), hueDeg: 145);
+    case 'Bat (Kling Alternative)':
+      return (primary: const Color(0xFFFB923C), secondary: const Color(0xFFF472B6), hueDeg: 35);
+    case 'Bat (Kling Continuation)':
+      return (primary: const Color(0xFF06B6D4), secondary: const Color(0xFFA855F7), hueDeg: 195);
     case 'Tanida':
       return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFF3B82F6), hueDeg: 210);
     case 'Maruoka':
       return (primary: const Color(0xFFFBBF24), secondary: const Color(0xFFF97316), hueDeg: 52);
-    case 'Melnikov':
+    case 'Melnikov/Bat(Piau 1)':
       return (primary: const Color(0xFF8B5CF6), secondary: const Color(0xFFF472B6), hueDeg: 280);
 
-    // --- Rabbit & Rocket families ---
-    case 'Rabbit Category':
-      return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFFFDE047), hueDeg: 18);
-    case 'Wild Rabbit Category':
-      return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFF22D3EE), hueDeg: 195);
+    // --- Rabbit, Snake & Rocket families ---
     case 'Rabbit':
       return (primary: const Color(0xFF67E8F9), secondary: const Color(0xFFFBBF24), hueDeg: 0);
     case 'Wild Rabbit':
       return (primary: const Color(0xFFFB7185), secondary: const Color(0xFFF59E0B), hueDeg: 155);
     case 'No Rabbit':
       return (primary: const Color(0xFFEF4444), secondary: const Color(0xFFF472B6), hueDeg: 170);
+    case 'Mimura':
+      return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF38BDF8), hueDeg: -65);
+    case 'Ralle':
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF38BDF8), hueDeg: 92);
     case 'Crane':
       return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFFE0F2FE), hueDeg: 0);
     case 'Horse':
       return (primary: const Color(0xFFF97316), secondary: const Color(0xFFFACC15), hueDeg: 185);
+    case 'Deer':
+      return (primary: const Color(0xFF34D399), secondary: const Color(0xFFFDE047), hueDeg: -110);
     case 'Mouse':
       return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF22D3EE), hueDeg: 0);
+    case 'Snake/Peasant':
+      return (primary: const Color(0xFF22C55E), secondary: const Color(0xFF2DD4BF), hueDeg: 0);
     case 'Sand Snake':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFFDE047), hueDeg: -72);
+    case 'Mamushi':
+      return (primary: const Color(0xFFEF4444), secondary: const Color(0xFFFB923C), hueDeg: -115);
+    case 'Tsuchinoko':
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF38BDF8), hueDeg: 145);
     case 'Rocket':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFF38BDF8), hueDeg: 0);
     case 'Swallow':
@@ -135,23 +169,32 @@ const int kOpeningFxDurationMs = 1550;
     // --- Geometric Laser families ---
     case 'Perpendicular Opening':
       return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFFFFD166), hueDeg: 0);
-    case 'Perpendicular Pivot':
-      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF38BDF8), hueDeg: 0);
     case 'Diagonal Opening':
       return (primary: const Color(0xFF10B981), secondary: const Color(0xFF38BDF8), hueDeg: 0);
-    case 'Diagonal Gambit':
-      return (primary: const Color(0xFFFBBF24), secondary: const Color(0xFFEC4899), hueDeg: 0);
     case 'Parallel Opening':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFEC4899), hueDeg: 0);
-    case 'Parallel Attack':
-      return (primary: const Color(0xFFF43F5E), secondary: const Color(0xFFFBBF24), hueDeg: 0);
-    case 'Parallel Center':
-      return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFFA855F7), hueDeg: 0);
     default:
+      final basePrimary = openingAccentColor(op.visual);
+      final baseSecondary = openingSecondaryColor(op.visual);
+      if (op.emblemAsset == null) {
+        final hash = op.name.codeUnits.fold<int>(0, (h, c) => (h * 31 + c) & 0xFFFF);
+        final shift = ((hash * 137.508) % 300.0) + 30.0;
+        final pHsl = HSLColor.fromColor(basePrimary);
+        final sHsl = HSLColor.fromColor(baseSecondary);
+        return (
+          primary: pHsl.withHue((pHsl.hue + shift) % 360.0).toColor(),
+          secondary: sHsl.withHue((sHsl.hue + shift) % 360.0).toColor(),
+          hueDeg: 0,
+        );
+      }
+      final hash = op.name.codeUnits.fold<int>(0, (h, c) => (h * 31 + c) & 0xFFFF);
+      final hueDeg = ((hash * 137.508) % 300.0) + 30.0;
+      final pHsl = HSLColor.fromColor(basePrimary);
+      final sHsl = HSLColor.fromColor(baseSecondary);
       return (
-        primary: openingAccentColor(op.visual),
-        secondary: openingSecondaryColor(op.visual),
-        hueDeg: 0,
+        primary: pHsl.withHue((pHsl.hue + hueDeg) % 360.0).toColor(),
+        secondary: sHsl.withHue((sHsl.hue + hueDeg) % 360.0).toColor(),
+        hueDeg: hueDeg,
       );
   }
 }
@@ -207,6 +250,10 @@ Color openingAccentColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.banana => const Color(0xFFFACC15),
       OpeningVisualKind.crane => const Color(0xFF38BDF8),
       OpeningVisualKind.mouse => const Color(0xFFA855F7),
+      OpeningVisualKind.sailboat => const Color(0xFF38BDF8),
+      OpeningVisualKind.aircraft => const Color(0xFF38BDF8),
+      OpeningVisualKind.chicken => const Color(0xFFF59E0B),
+      OpeningVisualKind.tank => const Color(0xFF22C55E),
     };
 
 Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
@@ -228,6 +275,10 @@ Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.banana => const Color(0xFF2DD4BF),
       OpeningVisualKind.crane => const Color(0xFFE0F2FE),
       OpeningVisualKind.mouse => const Color(0xFF22D3EE),
+      OpeningVisualKind.sailboat => const Color(0xFFE0F2FE),
+      OpeningVisualKind.aircraft => const Color(0xFFEC4899),
+      OpeningVisualKind.chicken => const Color(0xFFEF4444),
+      OpeningVisualKind.tank => const Color(0xFFFACC15),
     };
 
 /// Non-blocking futuristic opening callout overlay rendered over the Othello
