@@ -67,7 +67,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   bool _showHeatmap = false;
   bool _showEvalBar = true;
   bool _omniAssistEnabled = true;
-  bool _assistDeepening = false;
   int? _assistMoveSq;
   int _evalBlackCp = 0;
   int? _bestHintSq;
@@ -143,7 +142,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _showHeatmap = false;
     _bestHintSq = null;
     _assistMoveSq = null;
-    _assistDeepening = false;
     _moveScores = null;
     _activeOpening = null;
     _openingFx = null;
@@ -276,7 +274,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _moveScores = null;
     _bestHintSq = null;
     _assistMoveSq = null;
-    _assistDeepening = false;
     _statusNote = '';
     _openingFx = null;
     _activeOpening = detectOpeningForSnapshots(widget.engine, _snapshots)?.opening;
@@ -377,7 +374,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _assistMoveSq = null;
-          _assistDeepening = false;
         });
       }
       return;
@@ -389,7 +385,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _assistMoveSq = onlySq;
-          _assistDeepening = false;
         });
       }
       return;
@@ -400,7 +395,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (mounted) {
       setState(() {
         _assistMoveSq = null;
-        _assistDeepening = deepMode;
       });
     }
 
@@ -421,9 +415,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       if (fastRes.bestMove >= 0) {
         _assistMoveSq = fastRes.bestMove;
       }
-      if (!deepMode || fastRes.isExact) {
-        _assistDeepening = false;
-      }
     });
 
     // Stage 2: Full-strength 1800ms + guaranteed Depth-14+ 6-Core Lazy SMP refinement
@@ -443,7 +434,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (b != _black || w != _white || t != _turn) return;
 
     setState(() {
-      _assistDeepening = false;
       // Keep the target stable on equal-score ties; only move it if Stage 2 proved
       // an exact result or found a genuinely stronger move (> 15 cp improvement).
       final meaningfullyBetter = fastRes.bestMove < 0 ||
@@ -675,11 +665,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 36,
+        leadingWidth: 40,
+        titleSpacing: 4,
+        iconTheme: const IconThemeData(size: 20),
         title: Text(
           widget.mode == MatchMode.vsCpu
               ? 'vs ${profile.name} (Lv.${profile.level})'
               : widget.format.title,
-          style: const TextStyle(fontSize: 16),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         actions: [
           ListenableBuilder(
@@ -688,18 +682,19 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
               final sfxOn = AppThemeStore.instance.soundEnabled;
               return IconButton(
                 tooltip: sfxOn ? 'Mute Sound Effects' : 'Unmute Sound Effects',
+                iconSize: 20,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 34),
+                visualDensity: VisualDensity.compact,
                 icon: Icon(sfxOn ? Icons.volume_up_outlined : Icons.volume_off_outlined),
                 onPressed: () => AppThemeStore.instance.setSoundEnabled(!sfxOn),
               );
             },
           ),
-          IconButton(
-            tooltip: 'Restart',
-            icon: const Icon(Icons.refresh),
-            onPressed: () => setState(_resetGame),
-          ),
           PopupMenuButton<String>(
             tooltip: 'Board Tools',
+            iconSize: 20,
+            padding: EdgeInsets.zero,
             onSelected: (value) {
               if (value == 'heatmap' && !_finished) {
                 setState(() {
@@ -750,7 +745,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+          padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
@@ -825,107 +820,137 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      if (!_finished && widget.mode == MatchMode.online)
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _finished = true;
-                              _resigned = true;
-                              _resignWinner = widget.humanColor.opposite;
-                              _clockTimer?.cancel();
-                            });
-                          },
-                          icon: const Icon(Icons.flag_outlined, size: 18),
-                          label: const Text('Resign'),
-                        ),
-                      if (_finished)
-                        FilledButton.icon(
-                          onPressed: () => setState(_resetGame),
-                          icon: const Icon(Icons.replay, size: 18),
-                          label: const Text('Play Again'),
-                        ),
-                      if (widget.mode != MatchMode.online && !_finished)
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _omniAssistEnabled ? Colors.redAccent : null,
-                            side: _omniAssistEnabled
-                                ? const BorderSide(color: Colors.redAccent)
-                                : null,
-                          ),
-                          onPressed: () {
-                            setState(() {
-                              _omniAssistEnabled = !_omniAssistEnabled;
-                              if (!_omniAssistEnabled) {
-                                _assistMoveSq = null;
-                                _assistDeepening = false;
-                              }
-                            });
-                            if (_omniAssistEnabled) {
-                              _maybeComputeOmniAssist();
-                            }
-                          },
-                          icon: Icon(
-                            _assistDeepening
-                                ? Icons.psychology
-                                : (_omniAssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined),
-                            size: 18,
-                          ),
-                          label: const Text('Assistant'),
-                        ),
-                      if (widget.mode != MatchMode.online)
-                        OutlinedButton.icon(
-                          onPressed: _canModifyHistory
-                              ? () => setState(_undoMove)
-                              : null,
-                          icon: const Icon(Icons.undo, size: 18),
-                          label: Text(
-                            _reviewIndex != null && _reviewIndex! < _snapshots.length - 1
-                                ? 'Play Here'
-                                : 'Undo',
-                          ),
-                        ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.first_page),
-                            onPressed: _snapshots.length > 1
-                                ? () => setState(() => _reviewIndex = 0)
-                                : null,
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.chevron_left),
-                            onPressed: _snapshots.length > 1
-                                ? () => setState(() {
-                                      final cur = _reviewIndex ?? (_snapshots.length - 1);
-                                      _reviewIndex = (cur - 1).clamp(0, _snapshots.length - 1);
-                                    })
-                                : null,
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.chevron_right),
-                            onPressed: _reviewIndex != null
-                                ? () => setState(() {
-                                      if (_reviewIndex! + 1 >= _snapshots.length - 1) {
-                                        _reviewIndex = null;
-                                      } else {
-                                        _reviewIndex = _reviewIndex! + 1;
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (!_finished && widget.mode == MatchMode.online)
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  setState(() {
+                                    _finished = true;
+                                    _resigned = true;
+                                    _resignWinner = widget.humanColor.opposite;
+                                    _clockTimer?.cancel();
+                                  });
+                                },
+                                icon: const Icon(Icons.flag_outlined, size: 18),
+                                label: const Text('Resign'),
+                              ),
+                            if (_finished)
+                              Tooltip(
+                                message: 'Play Again',
+                                child: FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(44, 40),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  ),
+                                  onPressed: () => setState(_resetGame),
+                                  child: const Icon(Icons.replay, size: 20),
+                                ),
+                              ),
+                            if (widget.mode != MatchMode.online && !_finished)
+                              Tooltip(
+                                message: 'AI Assistant',
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(44, 40),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    foregroundColor: _omniAssistEnabled ? Colors.redAccent : null,
+                                    side: _omniAssistEnabled
+                                        ? const BorderSide(color: Colors.redAccent)
+                                        : null,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _omniAssistEnabled = !_omniAssistEnabled;
+                                      if (!_omniAssistEnabled) {
+                                        _assistMoveSq = null;
                                       }
-                                    })
-                                : null,
+                                    });
+                                    if (_omniAssistEnabled) {
+                                      _maybeComputeOmniAssist();
+                                    }
+                                  },
+                                  child: Icon(
+                                    _omniAssistEnabled ? Icons.smart_toy : Icons.smart_toy_outlined,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                            if (widget.mode != MatchMode.online)
+                              Tooltip(
+                                message: _reviewIndex != null && _reviewIndex! < _snapshots.length - 1
+                                    ? 'Play Here'
+                                    : 'Undo',
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(44, 40),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  ),
+                                  onPressed: _canModifyHistory
+                                      ? () => setState(_undoMove)
+                                      : null,
+                                  child: const Icon(Icons.undo, size: 20),
+                                ),
+                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.first_page),
+                                  onPressed: _snapshots.length > 1
+                                      ? () => setState(() => _reviewIndex = 0)
+                                      : null,
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.chevron_left),
+                                  onPressed: _snapshots.length > 1
+                                      ? () => setState(() {
+                                            final cur = _reviewIndex ?? (_snapshots.length - 1);
+                                            _reviewIndex = (cur - 1).clamp(0, _snapshots.length - 1);
+                                          })
+                                      : null,
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.chevron_right),
+                                  onPressed: _reviewIndex != null
+                                      ? () => setState(() {
+                                            if (_reviewIndex! + 1 >= _snapshots.length - 1) {
+                                              _reviewIndex = null;
+                                            } else {
+                                              _reviewIndex = _reviewIndex! + 1;
+                                            }
+                                          })
+                                      : null,
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.last_page),
+                                  onPressed: _reviewIndex != null
+                                      ? () => setState(() => _reviewIndex = null)
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: 'Restart',
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(44, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.last_page),
-                            onPressed: _reviewIndex != null
-                                ? () => setState(() => _reviewIndex = null)
-                                : null,
-                          ),
-                        ],
+                          onPressed: () => setState(_resetGame),
+                          child: const Icon(Icons.refresh, size: 20),
+                        ),
                       ),
                     ],
                   ),

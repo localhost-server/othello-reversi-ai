@@ -74,14 +74,22 @@ void main() {
     await tester.tap(find.text('Club'));
     await tester.pumpAndSettle();
     expect(find.text('vs Club (Lv.1)'), findsOneWidget);
-    expect(find.text('Undo'), findsOneWidget);
+    expect(find.byTooltip('Undo'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
 
-    // Opponent score card sits above board; player's score card sits below board.
+    // Opponent score card sits above board; player's score card and Restart button sit below board.
     final oppDy = tester.getTopLeft(find.textContaining('AI (')).dy;
     final boardDy = tester.getTopLeft(find.byType(OthelloBoardWidget)).dy;
     final youDy = tester.getTopLeft(find.textContaining('You (')).dy;
+    final restartDy = tester.getTopLeft(find.byTooltip('Restart')).dy;
     expect(oppDy, lessThan(boardDy));
     expect(boardDy, lessThan(youDy));
+    expect(restartDy, greaterThan(boardDy));
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.byTooltip('Restart')),
+      findsNothing,
+    );
+    expect(tester.getSize(find.byType(AppBar)).height, lessThanOrEqualTo(40));
   });
 
   testWidgets('Undo reverts move and allows replaying another move', (tester) async {
@@ -99,9 +107,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('White to move'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Undo'));
+    await tester.ensureVisible(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Undo'));
+    await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
     expect(find.text('Black to move'), findsOneWidget);
   });
@@ -486,9 +494,9 @@ void main() {
     expect(find.text('0:01'), findsOneWidget);
 
     // Tapping Undo reverts the board moves WITHOUT rewinding Black's clock back to 0:03!
-    await tester.ensureVisible(find.text('Undo'));
+    await tester.ensureVisible(find.byTooltip('Undo'));
     await tester.pump();
-    await tester.tap(find.text('Undo'));
+    await tester.tap(find.byTooltip('Undo'));
     await tester.pump();
     expect(find.text('0:01'), findsOneWidget); // Black clock did NOT roll back!
 
@@ -504,9 +512,9 @@ void main() {
     expect(find.text('White wins on time'), findsOneWidget);
 
     // After a timeout loss, Undo is disabled and cannot rewind the expired clock.
-    await tester.ensureVisible(find.text('Undo'));
+    await tester.ensureVisible(find.byTooltip('Undo'));
     await tester.pump();
-    await tester.tap(find.text('Undo'));
+    await tester.tap(find.byTooltip('Undo'));
     await tester.pump();
     expect(find.text('White wins on time'), findsOneWidget);
   });
@@ -527,7 +535,9 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Assistant'), findsOneWidget);
+    expect(find.byTooltip('AI Assistant'), findsOneWidget);
+    expect(find.byIcon(Icons.smart_toy), findsOneWidget);
+    expect(find.text('Assistant'), findsNothing);
     expect(find.text('Resign'), findsNothing);
     expect(find.textContaining('Red dot on board'), findsNothing);
     await tester.pump(const Duration(milliseconds: 200));
@@ -568,10 +578,11 @@ void main() {
     final legal = engine.legalMoves(postBlack, postWhite);
     expect(hasBit(legal, boardWidget.assistMoveSq!), isTrue);
 
-    await tester.ensureVisible(find.text('Assistant'));
+    await tester.ensureVisible(find.byTooltip('AI Assistant'));
     await tester.pump();
-    await tester.tap(find.text('Assistant'));
+    await tester.tap(find.byTooltip('AI Assistant'));
     await tester.pump();
+    expect(find.byIcon(Icons.smart_toy_outlined), findsOneWidget);
     final boardOff = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));
     expect(boardOff.assistMoveSq, isNull);
   });

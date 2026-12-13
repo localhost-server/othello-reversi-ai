@@ -768,10 +768,21 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(current.title),
+        toolbarHeight: 36,
+        leadingWidth: 40,
+        titleSpacing: 4,
+        iconTheme: const IconThemeData(size: 20),
+        title: Text(
+          current.title,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
         actions: [
           IconButton(
             tooltip: 'Live Butterfly Score Numbers',
+            iconSize: 20,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 34),
+            visualDensity: VisualDensity.compact,
             icon: Icon(
               _showHint ? Icons.lightbulb : Icons.lightbulb_outline,
               color: _showHint ? Colors.amberAccent : null,
@@ -788,13 +799,17 @@ class _PuzzleRunnerScreenState extends State<PuzzleRunnerScreen> with WidgetsBin
                   },
           ),
           IconButton(
+            iconSize: 20,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 34),
+            visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.refresh),
             onPressed: () => setState(_initPuzzle),
           ),
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+        padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
