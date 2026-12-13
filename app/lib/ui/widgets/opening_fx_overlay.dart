@@ -33,6 +33,8 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFFA855F7), secondary: const Color(0xFFF472B6), hueDeg: 245);
     case 'Rose-v-Tamenori':
       return (primary: const Color(0xFF10B981), secondary: const Color(0xFFFDE047), hueDeg: 140);
+    case 'Owaku':
+      return (primary: const Color(0xFF8B5CF6), secondary: const Color(0xFF2DD4BF), hueDeg: 225);
 
     // --- Tiger family (base fiery amber-gold) ---
     case 'Tiger Category':
@@ -49,6 +51,12 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFFFB7185), secondary: const Color(0xFF22D3EE), hueDeg: 0);
     case 'Tiger':
       return (primary: const Color(0xFFFF4D4F), secondary: const Color(0xFFFFD166), hueDeg: -20);
+    case 'Tiger (Many Blacks)':
+      return (primary: const Color(0xFFFF9F1C), secondary: const Color(0xFFFB7185), hueDeg: -38);
+    case 'Mako Tiger':
+      return (primary: const Color(0xFF0EA5E9), secondary: const Color(0xFF38BDF8), hueDeg: 185);
+    case 'Banana':
+      return (primary: const Color(0xFFFACC15), secondary: const Color(0xFF2DD4BF), hueDeg: 0);
     case 'Stephenson':
       return (primary: const Color(0xFF06B6D4), secondary: const Color(0xFF38BDF8), hueDeg: 165);
     case "Leader's Tiger":
@@ -109,10 +117,16 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFF67E8F9), secondary: const Color(0xFFFBBF24), hueDeg: 0);
     case 'Wild Rabbit':
       return (primary: const Color(0xFFFB7185), secondary: const Color(0xFFF59E0B), hueDeg: 155);
+    case 'No Rabbit':
+      return (primary: const Color(0xFFEF4444), secondary: const Color(0xFFF472B6), hueDeg: 170);
+    case 'Crane':
+      return (primary: const Color(0xFF38BDF8), secondary: const Color(0xFFE0F2FE), hueDeg: 0);
     case 'Horse':
       return (primary: const Color(0xFFF97316), secondary: const Color(0xFFFACC15), hueDeg: 185);
     case 'Mouse':
-      return (primary: const Color(0xFF2DD4BF), secondary: const Color(0xFFFBBF24), hueDeg: -115);
+      return (primary: const Color(0xFFA855F7), secondary: const Color(0xFF22D3EE), hueDeg: 0);
+    case 'Sand Snake':
+      return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFFDE047), hueDeg: -72);
     case 'Rocket':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFF38BDF8), hueDeg: 0);
     case 'Swallow':
@@ -190,6 +204,9 @@ Color openingAccentColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.dog => const Color(0xFFFB923C),
       OpeningVisualKind.dragon => const Color(0xFFEF4444),
       OpeningVisualKind.shrimp => const Color(0xFFFB7185),
+      OpeningVisualKind.banana => const Color(0xFFFACC15),
+      OpeningVisualKind.crane => const Color(0xFF38BDF8),
+      OpeningVisualKind.mouse => const Color(0xFFA855F7),
     };
 
 Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
@@ -208,6 +225,9 @@ Color openingSecondaryColor(OpeningVisualKind kind) => switch (kind) {
       OpeningVisualKind.dog => const Color(0xFF22D3EE),
       OpeningVisualKind.dragon => const Color(0xFFFBBF24),
       OpeningVisualKind.shrimp => const Color(0xFF22D3EE),
+      OpeningVisualKind.banana => const Color(0xFF2DD4BF),
+      OpeningVisualKind.crane => const Color(0xFFE0F2FE),
+      OpeningVisualKind.mouse => const Color(0xFF22D3EE),
     };
 
 /// Non-blocking futuristic opening callout overlay rendered over the Othello

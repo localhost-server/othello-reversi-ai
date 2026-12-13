@@ -17,6 +17,9 @@ enum OpeningVisualKind {
   dog,
   dragon,
   shrimp,
+  banana,
+  crane,
+  mouse,
 }
 
 class OthelloOpening {
@@ -52,6 +55,9 @@ class OthelloOpening {
         OpeningVisualKind.dog => 'assets/images/openings/opening_dog.png',
         OpeningVisualKind.dragon => 'assets/images/openings/opening_dragon.png',
         OpeningVisualKind.shrimp => 'assets/images/openings/opening_shrimp.png',
+        OpeningVisualKind.banana => 'assets/images/openings/opening_banana.png',
+        OpeningVisualKind.crane => 'assets/images/openings/opening_crane.png',
+        OpeningVisualKind.mouse => 'assets/images/openings/opening_mouse.png',
         OpeningVisualKind.perpendicular ||
         OpeningVisualKind.diagonal ||
         OpeningVisualKind.parallel =>
@@ -138,9 +144,21 @@ const List<OthelloOpening> kOthelloOpenings = [
   ),
   OthelloOpening(
     family: 'Perpendicular',
+    name: 'No Rabbit',
+    moves: 'f5d6c5b4',
+    visual: OpeningVisualKind.rabbit,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
     name: 'Horse',
     moves: 'f5d6c5f4d3',
     visual: OpeningVisualKind.buffalo,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Crane',
+    moves: 'f5d6c5f4d7',
+    visual: OpeningVisualKind.crane,
   ),
   OthelloOpening(
     family: 'Perpendicular',
@@ -204,6 +222,24 @@ const List<OthelloOpening> kOthelloOpenings = [
   ),
   OthelloOpening(
     family: 'Perpendicular',
+    name: 'Tiger (Many Blacks)',
+    moves: 'f5d6c3d3c4f4c5',
+    visual: OpeningVisualKind.tiger,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Mako Tiger',
+    moves: 'f5d6c3d3c4f4c5b5',
+    visual: OpeningVisualKind.tiger,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Banana',
+    moves: 'f5d6c3d3c4f4c5b4',
+    visual: OpeningVisualKind.banana,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
     name: 'Rose-Bill',
     moves: 'f5d6c3d3c4f4c5b3c2',
     visual: OpeningVisualKind.rose,
@@ -236,6 +272,12 @@ const List<OthelloOpening> kOthelloOpenings = [
     family: 'Perpendicular',
     name: 'Rose',
     moves: 'f5d6c5f4e3',
+    visual: OpeningVisualKind.rose,
+  ),
+  OthelloOpening(
+    family: 'Perpendicular',
+    name: 'Owaku',
+    moves: 'f5d6c5f4e3f6f3',
     visual: OpeningVisualKind.rose,
   ),
   OthelloOpening(
@@ -368,6 +410,12 @@ const List<OthelloOpening> kOthelloOpenings = [
   ),
   OthelloOpening(
     family: 'Diagonal',
+    name: 'Sand Snake',
+    moves: 'c4c3d3c5b3f4c6',
+    visual: OpeningVisualKind.snake,
+  ),
+  OthelloOpening(
+    family: 'Diagonal',
     name: 'Rocket',
     moves: 'c4c3d3c5b6',
     visual: OpeningVisualKind.rocket,
@@ -402,7 +450,7 @@ const List<OthelloOpening> kOthelloOpenings = [
     family: 'Parallel',
     name: 'Mouse',
     moves: 'c4c5d6c3e6',
-    visual: OpeningVisualKind.cat,
+    visual: OpeningVisualKind.mouse,
   ),
 ];
 

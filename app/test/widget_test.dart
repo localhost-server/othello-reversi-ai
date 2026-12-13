@@ -910,9 +910,28 @@ void main() {
     expect(replayLookup('f5d6c6')?.name, 'Wild Rabbit Category');
     expect(replayLookup('f5d6c5f4d3')?.name, 'Horse');
     expect(replayLookup('c4c5d6c3e6')?.name, 'Mouse');
+    expect(replayLookup('f5f4e3f6d3')?.name, 'Mouse');
+    expect(replayLookup('c4c5d6c3e6')?.emblemAsset, 'assets/images/openings/opening_mouse.png');
     // Move-5 Shrimp (Ebi): f5 d6 c3 d3 c6 == c4 e3 f6 e6 f3
     expect(replayLookup('f5d6c3d3c6')?.name, 'Shrimp');
     expect(replayLookup('c4e3f6e6f3')?.name, 'Shrimp');
+    // Tiger (Many Blacks), Mako Tiger, Banana (matching Dec 13 screenshots + canonical f5 lines)
+    expect(replayLookup('f5d6c3d3c4f4c5')?.name, 'Tiger (Many Blacks)');
+    expect(replayLookup('d3c5f6f5e6e3d6')?.name, 'Tiger (Many Blacks)');
+    expect(replayLookup('f5d6c3d3c4f4c5b5')?.name, 'Mako Tiger');
+    expect(replayLookup('e6f4c3c4d3d6e3e2')?.name, 'Mako Tiger');
+    expect(replayLookup('f5d6c3d3c4f4c5b4')?.name, 'Banana');
+    expect(replayLookup('d3c5f6f5e6e3d6e7')?.name, 'Banana');
+    expect(replayLookup('f5d6c3d3c4f4c5b4')?.emblemAsset, 'assets/images/openings/opening_banana.png');
+    // No Rabbit, Crane, Owaku, Sand Snake (matching Dec 13 screenshots + canonical lines)
+    expect(replayLookup('f5d6c5b4')?.name, 'No Rabbit');
+    expect(replayLookup('f5d6c5f4d7')?.name, 'Crane');
+    expect(replayLookup('c4e3f4c5e2')?.name, 'Crane');
+    expect(replayLookup('f5d6c5f4d7')?.emblemAsset, 'assets/images/openings/opening_crane.png');
+    expect(replayLookup('f5d6c5f4e3f6f3')?.name, 'Owaku');
+    expect(replayLookup('c4e3f4c5d6c3c6')?.name, 'Owaku');
+    expect(replayLookup('c4c3d3c5b3f4c6')?.name, 'Sand Snake');
+    expect(replayLookup('f5f6e6d6f7e3c6')?.name, 'Sand Snake');
     // Tiger transposition (moves 3 & 5 swapped: f5 d6 c4 d3 c3 == Tiger)
     expect(replayLookup('f5d6c4d3c3')?.name, 'Tiger');
     // Cow, Buffalo, Rose-Bill, Snake
