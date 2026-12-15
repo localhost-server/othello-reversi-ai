@@ -925,6 +925,19 @@ impl TtStore for &SharedTT {
 static SHARED_TT: OnceLock<SharedTT> = OnceLock::new();
 /// 0 = auto-detect all available CPU cores at runtime (scales from 2-core phones to 8..16-core flagships).
 static SMP_THREADS: AtomicI32 = AtomicI32::new(0);
+/// Global monotonic generation token: incrementing aborts any in-flight search in <0.2ms
+/// so human Assist/Heatmap searches never collide with the AI's reply turn.
+static SEARCH_GEN: AtomicU64 = AtomicU64::new(0);
+
+#[no_mangle]
+pub extern "C" fn oe_cancel_searches() {
+    SEARCH_GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+#[no_mangle]
+pub extern "C" fn oe_search_gen() -> u64 {
+    SEARCH_GEN.load(Ordering::Relaxed)
+}
 
 fn get_shared_tt() -> &'static SharedTT {
     SHARED_TT.get_or_init(SharedTT::new)
@@ -972,6 +985,7 @@ where
 struct SearchCtx<'a> {
     deadline: Option<Instant>,
     stop: Option<&'a AtomicBool>,
+    search_gen: u64,
     timed_out: bool,
     nodes: i64,
     exact_empties: i32,
@@ -985,6 +999,10 @@ impl<'a> SearchCtx<'a> {
     #[inline(always)]
     fn check_time(&mut self) {
         if (self.nodes & 2047) == 0 {
+            if SEARCH_GEN.load(Ordering::Relaxed) != self.search_gen {
+                self.timed_out = true;
+                return;
+            }
             if let Some(flag) = self.stop {
                 if flag.load(Ordering::Relaxed) {
                     self.timed_out = true;
@@ -1901,6 +1919,7 @@ fn oe_search_omni_smp(
     smp_threads: usize,
 ) -> OeSearchResult {
     let mut res = OeSearchResult { best_move: -1, ..Default::default() };
+    let my_gen = SEARCH_GEN.load(Ordering::Relaxed);
     let shared_tt = get_shared_tt();
     let start_time = Instant::now();
     let total_deadline = start_time + Duration::from_millis(effective_ms as u64);
@@ -1926,6 +1945,7 @@ fn oe_search_omni_smp(
                 let mut ctx = SearchCtx {
                     deadline: Some(if in_deep_endgame { warm_deadline } else { total_deadline }),
                     stop: Some(stop_ref),
+                    search_gen: my_gen,
                     timed_out: false,
                     nodes: 0,
                     exact_empties: exact_thr.min(11),
@@ -1955,7 +1975,7 @@ fn oe_search_omni_smp(
                             break;
                         }
                     }
-                    if stop_ref.load(Ordering::Relaxed) {
+                    if stop_ref.load(Ordering::Relaxed) || SEARCH_GEN.load(Ordering::Relaxed) != my_gen {
                         break;
                     }
 
@@ -2077,7 +2097,7 @@ fn oe_search_omni_smp(
     }
 
     // Parallel Stage 2 (WLD) & Stage 3 (Exact) Deep Endgame on shared lock-free TT
-    if in_deep_endgame && Instant::now() < total_deadline {
+    if in_deep_endgame && Instant::now() < total_deadline && SEARCH_GEN.load(Ordering::Relaxed) == my_gen {
         let stop_wld = AtomicBool::new(false);
         let wld_results: Vec<(bool, i32, i32, i64)> = std::thread::scope(|s| {
             let mut handles = Vec::with_capacity(smp_threads);
@@ -2088,6 +2108,7 @@ fn oe_search_omni_smp(
                     let mut ctx = SearchCtx {
                         deadline: Some(total_deadline),
                         stop: Some(stop_ref),
+                        search_gen: my_gen,
                         timed_out: false,
                         nodes: 0,
                         exact_empties: exact_thr.min(12),
@@ -2128,7 +2149,7 @@ fn oe_search_omni_smp(
             final_best_score = if w_val == 0 { 0 } else { exact_to_score(w_val) };
             completed_depth = empties;
 
-            if empties <= exact_thr && Instant::now() < total_deadline {
+            if empties <= exact_thr && Instant::now() < total_deadline && SEARCH_GEN.load(Ordering::Relaxed) == my_gen {
                 let (ex_lo, ex_hi) = if w_val > 0 {
                     (0, 65)
                 } else if w_val < 0 {
@@ -2146,6 +2167,7 @@ fn oe_search_omni_smp(
                             let mut ctx = SearchCtx {
                                 deadline: Some(total_deadline),
                                 stop: Some(stop_ref),
+                                search_gen: my_gen,
                                 timed_out: false,
                                 nodes: 0,
                                 exact_empties: exact_thr.min(12),
@@ -2294,12 +2316,14 @@ pub extern "C" fn oe_search(
         );
     }
 
+    let my_gen = SEARCH_GEN.load(Ordering::Relaxed);
     let start_time = Instant::now();
     let total_deadline = start_time + Duration::from_millis(effective_ms as u64);
 
     let mut ctx = SearchCtx {
         deadline: Some(total_deadline),
         stop: None,
+        search_gen: my_gen,
         timed_out: false,
         nodes: 0,
         exact_empties: exact_thr.min(12),
@@ -2555,6 +2579,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
     } else {
         250
     };
+    let my_gen = SEARCH_GEN.load(Ordering::Relaxed);
     let deadline = Instant::now() + Duration::from_millis(budget_ms);
 
     let shared_tt = get_shared_tt();
@@ -2583,6 +2608,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
                         let mut ctx = SearchCtx {
                             deadline: Some(deadline),
                             stop: Some(to_ref),
+                            search_gen: my_gen,
                             timed_out: false,
                             nodes: 0,
                             exact_empties: 16,
@@ -2624,6 +2650,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
             let mut ctx = SearchCtx {
                 deadline: Some(deadline),
                 stop: None,
+                search_gen: my_gen,
                 timed_out: false,
                 nodes: 0,
                 exact_empties: 16,
@@ -2674,6 +2701,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
     let mut seq_ctx = SearchCtx {
         deadline: Some(mid_deadline),
         stop: None,
+        search_gen: my_gen,
         timed_out: false,
         nodes: 0,
         exact_empties: 14,
@@ -2704,6 +2732,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
                         let mut ctx = SearchCtx {
                             deadline: Some(mid_deadline),
                             stop: Some(to_ref),
+                            search_gen: my_gen,
                             timed_out: false,
                             nodes: 0,
                             exact_empties: 14,
@@ -2795,7 +2824,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
             }
             ordered[j] = sq;
         }
-        if Instant::now() >= mid_deadline {
+        if Instant::now() >= mid_deadline || SEARCH_GEN.load(Ordering::Relaxed) != my_gen {
             break;
         }
     }
@@ -3002,6 +3031,7 @@ mod tests {
                     let mut ctx = SearchCtx {
                         deadline: None,
                         stop: None,
+                        search_gen: SEARCH_GEN.load(Ordering::Relaxed),
                         timed_out: false,
                         nodes: 0,
                         exact_empties: 10,

@@ -75,6 +75,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   String _statusNote = '';
   int _matchGeneration = 0;
   int _analysisGeneration = 0;
+  int? _ownedSearchGen;
   OthelloOpening? _activeOpening;
   OthelloOpening? _openingFx;
   int _openingFxSerial = 0;
@@ -119,6 +120,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (_ownedSearchGen != null && widget.engine.searchGen() == _ownedSearchGen) {
+      widget.engine.cancelSearches();
+    }
     WidgetsBinding.instance.removeObserver(this);
     _clockTimer?.cancel();
     _passTimer?.cancel();
@@ -126,7 +130,13 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  void _cancelActiveSearch() {
+    widget.engine.cancelSearches();
+    _ownedSearchGen = widget.engine.searchGen();
+  }
+
   void _resetGame() {
+    _cancelActiveSearch();
     _clockTimer?.cancel();
     _passTimer?.cancel();
     _fxHoldTimer?.cancel();
@@ -256,6 +266,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _turn = snap.turn;
     _lastMove = snap.lastMove;
     // Never rewind either player's clock on Undo — spent thinking time stays spent.
+    _cancelActiveSearch();
     _matchGeneration++;
     _cpuThinking = false;
     _passTimer?.cancel();
@@ -310,6 +321,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       return;
     }
     final gen = _matchGeneration;
+    _cancelActiveSearch();
     setState(() {
       _cpuThinking = true;
     });
@@ -402,6 +414,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 
     final deepMode = AppThemeStore.instance.deepAssistEnabled;
     final includeAssist = wantAssist && !isOpeningMove1;
+    _cancelActiveSearch();
 
     if (mounted) {
       setState(() {
@@ -409,16 +422,17 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       });
     }
 
-    // Stage 1: Fast unified Omni NNUE analysis (all-core Lazy SMP + shared Lock-Free TT).
-    final fast = await ComputeBoost.withBoost(
+    // Single-pass full-strength unified Omni NNUE analysis (all-core Lazy SMP + shared Lock-Free TT).
+    // Searches once and shows one final best move (no two-stage preview jump).
+    final res = await ComputeBoost.withBoost(
       () => compute(_runUnifiedAnalysisIsolate, (
         black: b,
         white: w,
         turn: t,
-        maxTimeMs: deepMode ? 280 : 650,
-        includeAssist: includeAssist,
+        maxTimeMs: deepMode ? 1800 : 650,
+        includeAssist: includeAssist || (wantHeatmap && !isOpeningMove1),
         includeHeatmap: wantHeatmap,
-        heatmapDepth: wantHeatmap ? (deepMode ? 8 : 9) : 8,
+        heatmapDepth: deepMode ? 10 : 9,
       )),
     );
 
@@ -428,63 +442,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     if (b != _black || w != _white || t != _turn) return;
 
     setState(() {
-      if (_showHeatmap && fast.scores != null && fast.scores!.isNotEmpty) {
-        _moveScores = fast.scores;
-        _bestHintSq = fast.bestMove;
+      if (_showHeatmap && res.scores != null && res.scores!.isNotEmpty) {
+        _moveScores = res.scores;
+        _bestHintSq = res.bestMove;
       }
-      if (_omniAssistEnabled && !isOpeningMove1 && fast.bestMove != null && fast.bestMove! >= 0) {
-        _assistMoveSq = fast.bestMove;
+      if (_omniAssistEnabled && !isOpeningMove1 && res.bestMove != null && res.bestMove! >= 0) {
+        _assistMoveSq = res.bestMove;
       }
-      if (fast.bestScore != null) {
-        _evalBlackCp = t == PlayerColor.black ? fast.bestScore! : -fast.bestScore!;
-      }
-    });
-
-    // Stage 2: Full-strength 1800ms + guaranteed Depth-14+ All-Core Lazy SMP refinement
-    // (skipped automatically when Stage 1 already proved an exact endgame win/draw/loss).
-    final alreadyExact = (fast.search?.isExact ?? false) ||
-        (fast.bestScore != null && fast.bestScore!.abs() >= 500000);
-    if (!deepMode || alreadyExact || (!includeAssist && !_showHeatmap)) return;
-    if (isOpeningMove1) return;
-
-    final deep = await ComputeBoost.withBoost(
-      () => compute(_runUnifiedAnalysisIsolate, (
-        black: b,
-        white: w,
-        turn: t,
-        maxTimeMs: 1800,
-        includeAssist: includeAssist || _showHeatmap,
-        includeHeatmap: _showHeatmap,
-        heatmapDepth: 10,
-      )),
-    );
-
-    if (!mounted || _finished || gen != _matchGeneration || analysisGen != _analysisGeneration) {
-      return;
-    }
-    if (b != _black || w != _white || t != _turn) return;
-
-    setState(() {
-      if (_showHeatmap && deep.scores != null && deep.scores!.isNotEmpty) {
-        _moveScores = deep.scores;
-        _bestHintSq = deep.bestMove;
-        // When heatmap is visible, always keep red AI Assistant locked to the
-        // exact highest-scoring Omni move so numbers and highlight never conflict.
-        if (_omniAssistEnabled && deep.bestMove != null && deep.bestMove! >= 0) {
-          _assistMoveSq = deep.bestMove;
-        }
-      } else if (_omniAssistEnabled && deep.search != null) {
-        final fastMove = fast.search?.bestMove ?? -1;
-        final fastCp = fast.search?.scoreCp ?? -999999;
-        final meaningfullyBetter = fastMove < 0 ||
-            deep.search!.isExact ||
-            deep.search!.scoreCp > fastCp + 15;
-        if (deep.search!.bestMove >= 0 && meaningfullyBetter) {
-          _assistMoveSq = deep.search!.bestMove;
-        }
-      }
-      if (deep.bestScore != null) {
-        _evalBlackCp = t == PlayerColor.black ? deep.bestScore! : -deep.bestScore!;
+      if (res.bestScore != null) {
+        _evalBlackCp = t == PlayerColor.black ? res.bestScore! : -res.bestScore!;
       }
     });
   }
@@ -506,10 +472,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     }) args,
   ) {
     final e = createOthelloEngine();
+    final startGen = e.searchGen();
     EngineSearchResult? search;
     if (args.includeAssist) {
-      // Always powered by Omni (level 10) across 6-Core Lock-Free Lazy SMP
+      // Powered by Omni (level 10) across all available CPU cores (Lock-Free Lazy SMP)
       search = e.search(args.black, args.white, args.turn, 10, maxTimeMs: args.maxTimeMs);
+      if (e.searchGen() != startGen) {
+        return (search: null, scores: null, bestMove: null, bestScore: null);
+      }
     }
     if (!args.includeHeatmap) {
       final sc = search != null ? _searchResultToScore(search) : null;
@@ -521,10 +491,13 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       );
     }
 
-    // Heatmap uses the same Omni NNUE model & warm Lock-Free SharedTT.
+    // Parallel all-core Heatmap uses the same Omni NNUE model & warm Lock-Free SharedTT.
     final scores = Map<int, int>.from(
       e.analyzeMoves(args.black, args.white, args.turn, depth: args.heatmapDepth),
     );
+    if (e.searchGen() != startGen) {
+      return (search: null, scores: null, bestMove: null, bestScore: null);
+    }
     if (scores.isEmpty) {
       return (
         search: search,
@@ -548,6 +521,9 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
           .toList()
         ..sort((a, b) => b.value.compareTo(a.value));
       for (final entry in contenders.take(4)) {
+        if (e.searchGen() != startGen) {
+          return (search: null, scores: null, bestMove: null, bestScore: null);
+        }
         final applied = e.applyMove(me, opp, entry.key);
         if (applied.flips == BigInt.zero) continue;
         final nextB = args.turn == PlayerColor.black ? applied.nextMe : applied.nextOpp;
@@ -560,9 +536,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             10,
             maxTimeMs: 260,
           );
+          if (e.searchGen() != startGen) {
+            return (search: null, scores: null, bestMove: null, bestScore: null);
+          }
           scores[entry.key] = -_searchResultToScore(reply);
         } else if (e.legalMoves(applied.nextMe, applied.nextOpp) != BigInt.zero) {
           final cont = e.search(nextB, nextW, args.turn, 10, maxTimeMs: 260);
+          if (e.searchGen() != startGen) {
+            return (search: null, scores: null, bestMove: null, bestScore: null);
+          }
           scores[entry.key] = _searchResultToScore(cont);
         } else {
           final diff = popCount64(applied.nextMe) - popCount64(applied.nextOpp);
@@ -594,6 +576,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   }
 
   void _applySquare(int sq, {int? engineEval}) {
+    _cancelActiveSearch();
     final prevBlack = _black;
     final prevWhite = _white;
     final me = _turn == PlayerColor.black ? _black : _white;
@@ -1011,6 +994,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                                     });
                                     if (_omniAssistEnabled) {
                                       _maybeComputeOmniAssist();
+                                    } else if (!_showHeatmap) {
+                                      _cancelActiveSearch();
                                     }
                                   },
                                   child: Icon(

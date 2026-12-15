@@ -96,6 +96,8 @@ typedef _XotDart = int Function(
 
 typedef _ClearC = ffi.Void Function();
 typedef _ClearDart = void Function();
+typedef _SearchGenC = ffi.Uint64 Function();
+typedef _SearchGenDart = int Function();
 
 // Simple bump allocator over a tiny native buffer via DynamicLibrary? No, we can
 // use ffi.Pointer.fromAddress? Better: pure dart doesn't ship pkg:ffi by default,
@@ -115,6 +117,8 @@ class RustFfiOthelloEngine implements OthelloEngine {
         _analyze = lib.lookupFunction<_AnalyzeC, _AnalyzeDart>('oe_analyze_moves'),
         _generateXot = lib.lookupFunction<_XotC, _XotDart>('oe_generate_xot'),
         _clearTt = lib.lookupFunction<_ClearC, _ClearDart>('oe_clear_tt'),
+        _cancelSearches = lib.lookupFunction<_ClearC, _ClearDart>('oe_cancel_searches'),
+        _searchGen = lib.lookupFunction<_SearchGenC, _SearchGenDart>('oe_search_gen'),
         _malloc = ffi.DynamicLibrary.process().lookupFunction<_MallocC, _MallocDart>('malloc'),
         _free = ffi.DynamicLibrary.process().lookupFunction<_FreeC, _FreeDart>('free');
 
@@ -125,6 +129,8 @@ class RustFfiOthelloEngine implements OthelloEngine {
   final _AnalyzeDart _analyze;
   final _XotDart _generateXot;
   final _ClearDart _clearTt;
+  final _ClearDart _cancelSearches;
+  final _SearchGenDart _searchGen;
   final _MallocDart _malloc;
   final _FreeDart _free;
 
@@ -254,6 +260,12 @@ class RustFfiOthelloEngine implements OthelloEngine {
 
   @override
   void clearTable() => _clearTt();
+
+  @override
+  void cancelSearches() => _cancelSearches();
+
+  @override
+  int searchGen() => _searchGen();
 }
 
 OthelloEngine createOthelloEngine() {

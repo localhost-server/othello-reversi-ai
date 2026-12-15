@@ -281,6 +281,12 @@ class PureDartOthelloEngine implements OthelloEngine {
 
   @override
   void clearTable() {}
+
+  @override
+  void cancelSearches() {}
+
+  @override
+  int searchGen() => 0;
 }
 
 OthelloEngine createOthelloEngine() => PureDartOthelloEngine();

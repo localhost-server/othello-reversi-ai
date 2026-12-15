@@ -566,7 +566,7 @@ void main() {
     );
     await tester.pump();
 
-    for (var i = 0; i < 30; i++) {
+    for (var i = 0; i < 60; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
       final bw = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));

@@ -24,4 +24,6 @@ abstract class OthelloEngine {
   });
   XotOpening generateXot({int seed = 0, int plies = 8});
   void clearTable();
+  void cancelSearches();
+  int searchGen();
 }
