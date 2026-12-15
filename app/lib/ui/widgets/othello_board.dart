@@ -1342,7 +1342,10 @@ class _OthelloBoardWidgetState extends State<OthelloBoardWidget>
       );
     }
     if (widget.showHeatmap && score != null && bestScore != null) {
-      final delta = score - bestScore;
+      int toCp(int s) => s.abs() >= 500000
+          ? ((s > 0 ? s - 500000 : s + 500000) ~/ 1000) * 100
+          : s;
+      final delta = toCp(score) - toCp(bestScore);
       final color = delta >= -40
           ? const Color(0xFF34F5A4)
           : (delta >= -200 ? const Color(0xFFF5B863) : const Color(0xFFFF5E5E));

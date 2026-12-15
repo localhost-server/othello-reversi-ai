@@ -1823,9 +1823,9 @@ pub unsafe extern "C" fn oe_apply_move(
 #[no_mangle]
 pub extern "C" fn oe_evaluate_heuristic(black: u64, white: u64, turn: i32) -> i32 {
     if turn == 0 {
-        evaluate_unbeatable(black, white)
+        evaluate_omni(black, white)
     } else {
-        evaluate_unbeatable(white, black)
+        evaluate_omni(white, black)
     }
 }
 
@@ -2533,32 +2533,101 @@ pub unsafe extern "C" fn oe_analyze_moves(
         return 0;
     }
 
+    let target_d = depth.clamp(1, 12);
+    let empties = (!(me | opp)).count_ones() as i32;
+    let budget_ms: u64 = if target_d >= 9 {
+        1100
+    } else if target_d >= 6 {
+        650
+    } else {
+        250
+    };
+
     let mut ctx = SearchCtx {
-        deadline: Some(Instant::now() + Duration::from_millis(500)),
+        deadline: Some(Instant::now() + Duration::from_millis(budget_ms)),
         stop: None,
         timed_out: false,
         nodes: 0,
-        exact_empties: 10,
-        eval_mode: 1,
-        use_mpc: false,
+        exact_empties: 14,
+        eval_mode: 2, // Unified Omni N-Tuple NNUE (same model as AI Assistant)
+        use_mpc: target_d >= 7,
         killers: [[-1; 2]; 64],
         history: [0; 64],
     };
-    let d = depth.clamp(1, 8);
-    let mut count = 0i32;
 
-    with_tt(|tt| {
-        let mut tmp = moves;
-        while tmp != 0 {
-            let sq = tmp.trailing_zeros() as i32;
-            tmp &= tmp - 1;
+    let mut tt = get_shared_tt();
+    let mut ordered = [0i32; 64];
+    let n = order_moves_omni(moves, me, opp, -1, -1, -1, &ctx.history, &tt, &mut ordered);
+
+    // Exact endgame fast-path: score every legal move with exact final disc difference.
+    if empties <= 14 && target_d >= 6 {
+        let mut exact_scores = [i32::MIN; 64];
+        let mut ok = true;
+        for i in 0..n {
+            let sq = ordered[i];
             let bit = 1u64 << sq;
             let flips = calc_flips_bit(me, opp, bit);
-            slice[sq as usize] = -negamax(opp ^ flips, me | bit | flips, d - 1, 1, -INF, INF, &mut ctx, tt);
-            count += 1;
+            let diff = -solve_exact(opp ^ flips, me | bit | flips, empties - 1, -64, 64, &mut ctx, &mut tt);
+            if ctx.timed_out {
+                ok = false;
+                break;
+            }
+            exact_scores[sq as usize] = exact_to_score(diff);
         }
-    });
-    count
+        if ok {
+            for i in 0..n {
+                let sq = ordered[i] as usize;
+                slice[sq] = exact_scores[sq];
+            }
+            return n as i32;
+        }
+        // Reset timeout budget briefly for fallback shallow Omni evaluation
+        ctx.timed_out = false;
+        ctx.deadline = Some(Instant::now() + Duration::from_millis(300));
+    }
+
+    // Midgame Omni NNUE iterative deepening (every move scored at the exact same completed depth).
+    let start_d = if target_d <= 3 { target_d } else { 2 };
+    let mut has_completed = false;
+    for d in start_d..=target_d {
+        let mut iter_scores = [i32::MIN; 64];
+        let mut completed = true;
+        for i in 0..n {
+            let sq = ordered[i];
+            let bit = 1u64 << sq;
+            let flips = calc_flips_bit(me, opp, bit);
+            let sc = -negamax(opp ^ flips, me | bit | flips, d - 1, 1, -INF, INF, &mut ctx, &mut tt);
+            if ctx.timed_out && has_completed {
+                completed = false;
+                break;
+            }
+            iter_scores[sq as usize] = sc;
+        }
+        if !completed {
+            break;
+        }
+        for i in 0..n {
+            let sq = ordered[i] as usize;
+            slice[sq] = iter_scores[sq];
+        }
+        has_completed = true;
+        // Sort ordered moves by descending score for optimal TT move ordering on next ply.
+        for i in 1..n {
+            let sq = ordered[i];
+            let sc = iter_scores[sq as usize];
+            let mut j = i;
+            while j > 0 && iter_scores[ordered[j - 1] as usize] < sc {
+                ordered[j] = ordered[j - 1];
+                j -= 1;
+            }
+            ordered[j] = sq;
+        }
+        if ctx.timed_out {
+            break;
+        }
+    }
+
+    n as i32
 }
 
 #[no_mangle]

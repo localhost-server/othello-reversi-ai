@@ -1088,4 +1088,50 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1100));
     expect(find.text('PASS'), findsNothing);
   });
+
+  testWidgets('Hint Heatmap and AI Assistant use unified Omni analysis and always agree on best move',
+      (tester) async {
+    final engine = createOthelloEngine();
+    // Play 2 moves from standard start so we have a real mid-opening decision with multiple moves.
+    final m1 = engine.applyMove(kInitialBlack, kInitialWhite, 19); // Black C4
+    final m2 = engine.applyMove(m1.nextOpp, m1.nextMe, 18); // White C3
+    final b = m2.nextOpp;
+    final w = m2.nextMe;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameScreen(
+          engine: engine,
+          mode: MatchMode.vsCpu,
+          format: GameFormat.standard5m,
+          cpuLevel: 7,
+          humanColor: PlayerColor.black,
+          initialBlack: b,
+          initialWhite: w,
+          initialTurn: PlayerColor.black,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Open Board Tools menu and enable Hint Heatmap.
+    await tester.tap(find.byTooltip('Board Tools'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show Hint Heatmap'));
+    await tester.pump();
+
+    // Let unified Omni isolate finish.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2400)));
+    await tester.pump();
+
+    final board = tester.widget<OthelloBoardWidget>(find.byType(OthelloBoardWidget));
+    expect(board.showHeatmap, isTrue);
+    expect(board.moveScores, isNotNull);
+    expect(board.moveScores!.isNotEmpty, isTrue);
+    expect(board.assistMoveSq, isNotNull);
+    expect(board.bestMoveHint, equals(board.assistMoveSq));
+
+    final maxScore = board.moveScores!.values.reduce((x, y) => x >= y ? x : y);
+    expect(board.moveScores![board.assistMoveSq!], equals(maxScore));
+  });
 }
