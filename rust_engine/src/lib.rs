@@ -1,7 +1,7 @@
 pub mod patterns;
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -2555,67 +2555,227 @@ pub unsafe extern "C" fn oe_analyze_moves(
     } else {
         250
     };
+    let deadline = Instant::now() + Duration::from_millis(budget_ms);
 
-    let mut ctx = SearchCtx {
-        deadline: Some(Instant::now() + Duration::from_millis(budget_ms)),
+    let shared_tt = get_shared_tt();
+    let mut tt_ref: &SharedTT = shared_tt;
+    let empty_hist = [0i32; 64];
+    let mut ordered = [0i32; 64];
+    let n = order_moves_omni(moves, me, opp, -1, -1, -1, &empty_hist, &tt_ref, &mut ordered);
+    let workers = if target_d >= 5 { effective_smp_threads().min(n) } else { 1 };
+
+    // Exact endgame fast-path: score every legal move with exact final disc difference
+    // across all available CPU cores (<= 16 empties).
+    if empties <= 16 && target_d >= 6 {
+        let exact_scores: [AtomicI32; 64] = std::array::from_fn(|_| AtomicI32::new(i32::MIN));
+        let next_idx = AtomicUsize::new(0);
+        let timed_out_any = AtomicBool::new(false);
+
+        if workers > 1 {
+            let ordered_ref = &ordered[..n];
+            let scores_ref = &exact_scores;
+            let next_ref = &next_idx;
+            let to_ref = &timed_out_any;
+            std::thread::scope(|s| {
+                for _ in 0..workers {
+                    s.spawn(move || {
+                        let mut tt_w: &SharedTT = shared_tt;
+                        let mut ctx = SearchCtx {
+                            deadline: Some(deadline),
+                            stop: Some(to_ref),
+                            timed_out: false,
+                            nodes: 0,
+                            exact_empties: 16,
+                            eval_mode: 2,
+                            use_mpc: true,
+                            killers: [[-1; 2]; 64],
+                            history: [0; 64],
+                        };
+                        loop {
+                            if to_ref.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let i = next_ref.fetch_add(1, Ordering::Relaxed);
+                            if i >= n {
+                                break;
+                            }
+                            let sq = ordered_ref[i];
+                            let bit = 1u64 << sq;
+                            let flips = calc_flips_bit(me, opp, bit);
+                            let diff = -solve_exact(
+                                opp ^ flips,
+                                me | bit | flips,
+                                empties - 1,
+                                -64,
+                                64,
+                                &mut ctx,
+                                &mut tt_w,
+                            );
+                            if ctx.timed_out {
+                                to_ref.store(true, Ordering::Relaxed);
+                                break;
+                            }
+                            scores_ref[sq as usize].store(exact_to_score(diff), Ordering::Relaxed);
+                        }
+                    });
+                }
+            });
+        } else {
+            let mut ctx = SearchCtx {
+                deadline: Some(deadline),
+                stop: None,
+                timed_out: false,
+                nodes: 0,
+                exact_empties: 16,
+                eval_mode: 2,
+                use_mpc: true,
+                killers: [[-1; 2]; 64],
+                history: [0; 64],
+            };
+            for i in 0..n {
+                let sq = ordered[i];
+                let bit = 1u64 << sq;
+                let flips = calc_flips_bit(me, opp, bit);
+                let diff = -solve_exact(
+                    opp ^ flips,
+                    me | bit | flips,
+                    empties - 1,
+                    -64,
+                    64,
+                    &mut ctx,
+                    &mut tt_ref,
+                );
+                if ctx.timed_out {
+                    timed_out_any.store(true, Ordering::Relaxed);
+                    break;
+                }
+                exact_scores[sq as usize].store(exact_to_score(diff), Ordering::Relaxed);
+            }
+        }
+
+        if !timed_out_any.load(Ordering::Relaxed) {
+            for i in 0..n {
+                let sq = ordered[i] as usize;
+                slice[sq] = exact_scores[sq].load(Ordering::Relaxed);
+            }
+            return n as i32;
+        }
+    }
+
+    // Midgame Omni NNUE iterative deepening (parallel across all CPU cores for d >= 6;
+    // every legal move scored at the exact same completed Omni depth).
+    let mid_deadline = if Instant::now() >= deadline {
+        Instant::now() + Duration::from_millis(300)
+    } else {
+        deadline
+    };
+    let start_d = if target_d <= 3 { target_d } else { 2 };
+    let mut has_completed = false;
+    let mut seq_ctx = SearchCtx {
+        deadline: Some(mid_deadline),
         stop: None,
         timed_out: false,
         nodes: 0,
         exact_empties: 14,
-        eval_mode: 2, // Unified Omni N-Tuple NNUE (same model as AI Assistant)
+        eval_mode: 2,
         use_mpc: target_d >= 7,
         killers: [[-1; 2]; 64],
         history: [0; 64],
     };
 
-    let mut tt = get_shared_tt();
-    let mut ordered = [0i32; 64];
-    let n = order_moves_omni(moves, me, opp, -1, -1, -1, &ctx.history, &tt, &mut ordered);
-
-    // Exact endgame fast-path: score every legal move with exact final disc difference.
-    if empties <= 14 && target_d >= 6 {
-        let mut exact_scores = [i32::MIN; 64];
-        let mut ok = true;
-        for i in 0..n {
-            let sq = ordered[i];
-            let bit = 1u64 << sq;
-            let flips = calc_flips_bit(me, opp, bit);
-            let diff = -solve_exact(opp ^ flips, me | bit | flips, empties - 1, -64, 64, &mut ctx, &mut tt);
-            if ctx.timed_out {
-                ok = false;
-                break;
-            }
-            exact_scores[sq as usize] = exact_to_score(diff);
-        }
-        if ok {
-            for i in 0..n {
-                let sq = ordered[i] as usize;
-                slice[sq] = exact_scores[sq];
-            }
-            return n as i32;
-        }
-        // Reset timeout budget briefly for fallback shallow Omni evaluation
-        ctx.timed_out = false;
-        ctx.deadline = Some(Instant::now() + Duration::from_millis(300));
-    }
-
-    // Midgame Omni NNUE iterative deepening (every move scored at the exact same completed depth).
-    let start_d = if target_d <= 3 { target_d } else { 2 };
-    let mut has_completed = false;
     for d in start_d..=target_d {
         let mut iter_scores = [i32::MIN; 64];
         let mut completed = true;
-        for i in 0..n {
-            let sq = ordered[i];
-            let bit = 1u64 << sq;
-            let flips = calc_flips_bit(me, opp, bit);
-            let sc = -negamax(opp ^ flips, me | bit | flips, d - 1, 1, -INF, INF, &mut ctx, &mut tt);
-            if ctx.timed_out && has_completed {
+
+        if workers > 1 && d >= 6 {
+            let par_scores: [AtomicI32; 64] = std::array::from_fn(|_| AtomicI32::new(i32::MIN));
+            let next_idx = AtomicUsize::new(0);
+            let timed_out_any = AtomicBool::new(false);
+            let ordered_ref = &ordered[..n];
+            let scores_ref = &par_scores;
+            let next_ref = &next_idx;
+            let to_ref = &timed_out_any;
+            let allow_abort = has_completed;
+
+            std::thread::scope(|s| {
+                for _ in 0..workers {
+                    s.spawn(move || {
+                        let mut tt_w: &SharedTT = shared_tt;
+                        let mut ctx = SearchCtx {
+                            deadline: Some(mid_deadline),
+                            stop: Some(to_ref),
+                            timed_out: false,
+                            nodes: 0,
+                            exact_empties: 14,
+                            eval_mode: 2,
+                            use_mpc: d >= 7,
+                            killers: [[-1; 2]; 64],
+                            history: [0; 64],
+                        };
+                        loop {
+                            if allow_abort && to_ref.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let i = next_ref.fetch_add(1, Ordering::Relaxed);
+                            if i >= n {
+                                break;
+                            }
+                            let sq = ordered_ref[i];
+                            let bit = 1u64 << sq;
+                            let flips = calc_flips_bit(me, opp, bit);
+                            let sc = -negamax(
+                                opp ^ flips,
+                                me | bit | flips,
+                                d - 1,
+                                1,
+                                -INF,
+                                INF,
+                                &mut ctx,
+                                &mut tt_w,
+                            );
+                            if ctx.timed_out && allow_abort {
+                                to_ref.store(true, Ordering::Relaxed);
+                                break;
+                            }
+                            scores_ref[sq as usize].store(sc, Ordering::Relaxed);
+                        }
+                    });
+                }
+            });
+
+            if timed_out_any.load(Ordering::Relaxed) && has_completed {
                 completed = false;
-                break;
+            } else {
+                for i in 0..n {
+                    let sq = ordered[i] as usize;
+                    iter_scores[sq] = par_scores[sq].load(Ordering::Relaxed);
+                }
             }
-            iter_scores[sq as usize] = sc;
+        } else {
+            seq_ctx.timed_out = false;
+            seq_ctx.use_mpc = d >= 7;
+            for i in 0..n {
+                let sq = ordered[i];
+                let bit = 1u64 << sq;
+                let flips = calc_flips_bit(me, opp, bit);
+                let sc = -negamax(
+                    opp ^ flips,
+                    me | bit | flips,
+                    d - 1,
+                    1,
+                    -INF,
+                    INF,
+                    &mut seq_ctx,
+                    &mut tt_ref,
+                );
+                if seq_ctx.timed_out && has_completed {
+                    completed = false;
+                    break;
+                }
+                iter_scores[sq as usize] = sc;
+            }
         }
+
         if !completed {
             break;
         }
@@ -2635,7 +2795,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
             }
             ordered[j] = sq;
         }
-        if ctx.timed_out {
+        if Instant::now() >= mid_deadline {
             break;
         }
     }
