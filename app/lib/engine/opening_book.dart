@@ -42,9 +42,9 @@ class OthelloOpening {
   int get ply => moves.length ~/ 2;
 
   bool get isRootFamily =>
-      name == 'Perpendicular Opening' ||
-      name == 'Diagonal Opening' ||
-      name == 'Parallel Opening';
+      name == 'Perpendicular' ||
+      name == 'Diagonal' ||
+      name == 'Parallel';
 
   String? get emblemAsset => switch (visual) {
         OpeningVisualKind.tiger => 'assets/images/openings/opening_tiger.png',
@@ -74,7 +74,7 @@ class OthelloOpening {
 
   String get badgeLabel => isRootFamily ? name : '$family · $name';
 
-  String get bannerTitle => isRootFamily ? name.toUpperCase() : '${name.toUpperCase()} OPENING';
+  String get bannerTitle => name.toUpperCase();
 }
 
 /// Complete 121-entry World Othello Federation / standard tournament opening catalog.
@@ -83,13 +83,13 @@ class OthelloOpening {
 const List<OthelloOpening> kOthelloOpenings = [
   OthelloOpening(
     family: 'Diagonal',
-    name: 'Diagonal Opening',
+    name: 'Diagonal',
     moves: 'c4c3',
     visual: OpeningVisualKind.diagonal,
   ),
   OthelloOpening(
     family: 'Diagonal',
-    name: 'X-square Opening',
+    name: 'X-square',
     moves: 'c4c3d3c5b2',
     visual: OpeningVisualKind.diagonal,
   ),
@@ -293,13 +293,13 @@ const List<OthelloOpening> kOthelloOpenings = [
   ),
   OthelloOpening(
     family: 'Parallel',
-    name: 'Parallel Opening',
+    name: 'Parallel',
     moves: 'c4c5',
     visual: OpeningVisualKind.parallel,
   ),
   OthelloOpening(
     family: 'Perpendicular',
-    name: 'Perpendicular Opening',
+    name: 'Perpendicular',
     moves: 'c4e3',
     visual: OpeningVisualKind.perpendicular,
   ),

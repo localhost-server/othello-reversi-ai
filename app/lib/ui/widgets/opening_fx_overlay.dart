@@ -167,11 +167,11 @@ const int kOpeningFxDurationMs = 1550;
       return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFFA855F7), hueDeg: 170);
 
     // --- Geometric Laser families ---
-    case 'Perpendicular Opening':
+    case 'Perpendicular':
       return (primary: const Color(0xFF22D3EE), secondary: const Color(0xFFFFD166), hueDeg: 0);
-    case 'Diagonal Opening':
+    case 'Diagonal':
       return (primary: const Color(0xFF10B981), secondary: const Color(0xFF38BDF8), hueDeg: 0);
-    case 'Parallel Opening':
+    case 'Parallel':
       return (primary: const Color(0xFFF59E0B), secondary: const Color(0xFFEC4899), hueDeg: 0);
     default:
       final basePrimary = openingAccentColor(op.visual);

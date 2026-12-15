@@ -898,16 +898,19 @@ void main() {
       return lookupOpeningAtPosition(engine, b, w, turn);
     }
 
-    // All 4 rotations/mirrors of Perpendicular Opening (including user screenshot E6 F4 & D3 C5)
+    // All 4 rotations/mirrors of Perpendicular (including user screenshot E6 F4 & D3 C5)
     for (final seq in ['f5d6', 'e6f4', 'd3c5', 'c4e3']) {
-      expect(replayLookup(seq)?.name, 'Perpendicular Opening', reason: seq);
+      expect(replayLookup(seq)?.name, 'Perpendicular', reason: seq);
     }
     // Diagonal & Parallel symmetries
-    expect(replayLookup('f5f6')?.name, 'Diagonal Opening');
-    expect(replayLookup('c4c3')?.name, 'Diagonal Opening');
-    expect(replayLookup('f5f4')?.name, 'Parallel Opening');
-    // Verify complete 121-opening catalog size & uniqueness
+    expect(replayLookup('f5f6')?.name, 'Diagonal');
+    expect(replayLookup('c4c3')?.name, 'Diagonal');
+    expect(replayLookup('f5f4')?.name, 'Parallel');
+    // Verify complete 121-opening catalog size, uniqueness, and no 'OPENING' suffix in any banner
     expect(kOthelloOpenings.length, 121);
+    for (final op in kOthelloOpenings) {
+      expect(op.bannerTitle.contains('OPENING'), isFalse, reason: op.bannerTitle);
+    }
     // Exact Rabbit (Move 5), Rose (Move 10), Wild Rabbit (Move 3), Dragon (Move 4)
     expect(replayLookup('f5d6c5f4e3')?.name, 'Rabbit');
     expect(replayLookup('c4e3f4c5d6f3e6c3d3e2')?.name, 'Rose');
@@ -994,38 +997,38 @@ void main() {
       await tester.pump();
     }
 
-    // Play 1. E6 2. F4 -> Perpendicular Opening (exact line from screenshot!)
+    // Play 1. E6 2. F4 -> Perpendicular (exact line from screenshot!)
     await play('E6');
     await play('F4');
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('PERPENDICULAR OPENING'), findsOneWidget);
-    expect(find.text('Perpendicular Opening'), findsNothing); // No bottom pill!
+    expect(find.text('PERPENDICULAR'), findsOneWidget);
+    expect(find.text('Perpendicular'), findsNothing); // No bottom pill!
 
     // Mid-animation, taps must be held so the next move cannot cut off the opening animation.
     await play('C3');
-    expect(find.text('TIGER CATEGORY OPENING'), findsNothing);
-    expect(find.text('PERPENDICULAR OPENING'), findsOneWidget);
+    expect(find.text('TIGER CATEGORY'), findsNothing);
+    expect(find.text('PERPENDICULAR'), findsOneWidget);
 
     // Let opening banner & hold (1550+60ms) settle cleanly -> nothing remains on screen.
     await tester.pump(const Duration(milliseconds: 1450));
-    expect(find.text('PERPENDICULAR OPENING'), findsNothing);
-    expect(find.text('Perpendicular Opening'), findsNothing);
+    expect(find.text('PERPENDICULAR'), findsNothing);
+    expect(find.text('Perpendicular'), findsNothing);
 
     // Continue canonical Tiger (E6 F4 C3 C4 D3)
     await play('C3'); // Tiger Category
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('TIGER CATEGORY OPENING'), findsOneWidget);
+    expect(find.text('TIGER CATEGORY'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 1450));
-    expect(find.text('TIGER CATEGORY OPENING'), findsNothing);
+    expect(find.text('TIGER CATEGORY'), findsNothing);
 
     await play('C4');
     await play('D3'); // Tiger!
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('TIGER OPENING'), findsOneWidget);
+    expect(find.text('TIGER'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 1650));
-    expect(find.text('TIGER OPENING'), findsNothing);
+    expect(find.text('TIGER'), findsNothing);
     expect(find.text('Perpendicular · Tiger'), findsNothing);
   });
 
