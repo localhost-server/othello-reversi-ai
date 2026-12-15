@@ -790,8 +790,8 @@ impl TtStore for [TTBucket] {
 }
 
 /// Lock-free XOR-tagged Atomic Transposition Table (Stockfish/Edax style) for Lazy SMP.
-/// Uses 524,288 buckets x 2 slots = 1,048,576 entries (~32 MB shared across all SMP threads).
-const SMP_TT_BUCKETS: usize = 1 << 19;
+/// Uses 1,048,576 buckets x 2 slots = 2,097,152 entries (~64 MB shared across all SMP threads).
+const SMP_TT_BUCKETS: usize = 1 << 20;
 
 struct AtomicTTSlot {
     key_xor: AtomicU64,
@@ -923,20 +923,33 @@ impl TtStore for &SharedTT {
 }
 
 static SHARED_TT: OnceLock<SharedTT> = OnceLock::new();
-static SMP_THREADS: AtomicI32 = AtomicI32::new(6);
+/// 0 = auto-detect all available CPU cores at runtime (scales from 2-core phones to 8..16-core flagships).
+static SMP_THREADS: AtomicI32 = AtomicI32::new(0);
 
 fn get_shared_tt() -> &'static SharedTT {
     SHARED_TT.get_or_init(SharedTT::new)
 }
 
+fn effective_smp_threads() -> usize {
+    let configured = SMP_THREADS.load(Ordering::Relaxed);
+    if configured > 0 {
+        return configured.clamp(1, 16) as usize;
+    }
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 16)
+}
+
 #[no_mangle]
 pub extern "C" fn oe_set_smp_threads(threads: i32) {
-    SMP_THREADS.store(threads.clamp(1, 8), Ordering::Relaxed);
+    let v = if threads <= 0 { 0 } else { threads.clamp(1, 16) };
+    SMP_THREADS.store(v, Ordering::Relaxed);
 }
 
 #[no_mangle]
 pub extern "C" fn oe_get_smp_threads() -> i32 {
-    SMP_THREADS.load(Ordering::Relaxed)
+    effective_smp_threads() as i32
 }
 
 thread_local! {
@@ -1949,7 +1962,7 @@ fn oe_search_omni_smp(
                     let (mut asp_alpha, mut asp_beta) = if d >= 4
                         && best_score.abs() < EXACT_WIN_BASE - 100_000
                     {
-                        let delta = 250 + (tid as i32) * 50;
+                        let delta = 250 + ((tid as i32) % 4) * 60;
                         (best_score - delta, best_score + delta)
                     } else {
                         (-INF, INF)
@@ -2273,8 +2286,8 @@ pub extern "C" fn oe_search(
 
     let effective_ms = if max_time_ms > 0 { max_time_ms } else { default_ms };
 
-    // Use Lock-Free Lazy SMP Multi-Core Search for Omni (level >= 10) when smp_threads > 1!
-    let smp_n = SMP_THREADS.load(Ordering::Relaxed) as usize;
+    // Use Lock-Free Lazy SMP Multi-Core Search for Omni (level >= 10) across all available cores!
+    let smp_n = effective_smp_threads();
     if eval_mode == 2 && smp_n > 1 && effective_ms >= 200 && empties > 14 {
         return oe_search_omni_smp(
             me, opp, moves, empty, empties, n, max_depth, exact_thr, wld_thr, effective_ms, smp_n,

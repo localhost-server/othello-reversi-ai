@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../engine/engine.dart';
 import '../../theme/app_theme_store.dart';
+import '../../theme/compute_boost.dart';
 import '../../theme/sound_effects.dart';
 import '../widgets/accuracy_chart.dart';
 import '../widgets/opening_fx_overlay.dart';
@@ -324,13 +325,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final eng = widget.engine;
 
     final delayFuture = Future<void>.delayed(widget.cpuMoveDelay);
-    final searchFuture = compute(_runSearchIsolate, (
-      black: b,
-      white: w,
-      turn: t,
-      level: lvl,
-      eng: eng,
-    ));
+    final searchFuture = ComputeBoost.withBoost(
+      () => compute(_runSearchIsolate, (
+        black: b,
+        white: w,
+        turn: t,
+        level: lvl,
+        eng: eng,
+      )),
+    );
 
     final res = await searchFuture;
     await delayFuture;
@@ -406,16 +409,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       });
     }
 
-    // Stage 1: Fast unified Omni NNUE analysis (shared Lock-Free TT between Assist & Heatmap).
-    final fast = await compute(_runUnifiedAnalysisIsolate, (
-      black: b,
-      white: w,
-      turn: t,
-      maxTimeMs: deepMode ? 280 : 650,
-      includeAssist: includeAssist,
-      includeHeatmap: wantHeatmap,
-      heatmapDepth: wantHeatmap ? (deepMode ? 8 : 9) : 8,
-    ));
+    // Stage 1: Fast unified Omni NNUE analysis (all-core Lazy SMP + shared Lock-Free TT).
+    final fast = await ComputeBoost.withBoost(
+      () => compute(_runUnifiedAnalysisIsolate, (
+        black: b,
+        white: w,
+        turn: t,
+        maxTimeMs: deepMode ? 280 : 650,
+        includeAssist: includeAssist,
+        includeHeatmap: wantHeatmap,
+        heatmapDepth: wantHeatmap ? (deepMode ? 8 : 9) : 8,
+      )),
+    );
 
     if (!mounted || _finished || gen != _matchGeneration || analysisGen != _analysisGeneration) {
       return;
@@ -435,22 +440,24 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       }
     });
 
-    // Stage 2: Full-strength 1800ms + guaranteed Depth-14+ 6-Core Lazy SMP refinement
+    // Stage 2: Full-strength 1800ms + guaranteed Depth-14+ All-Core Lazy SMP refinement
     // (skipped automatically when Stage 1 already proved an exact endgame win/draw/loss).
     final alreadyExact = (fast.search?.isExact ?? false) ||
         (fast.bestScore != null && fast.bestScore!.abs() >= 500000);
     if (!deepMode || alreadyExact || (!includeAssist && !_showHeatmap)) return;
     if (isOpeningMove1) return;
 
-    final deep = await compute(_runUnifiedAnalysisIsolate, (
-      black: b,
-      white: w,
-      turn: t,
-      maxTimeMs: 1800,
-      includeAssist: includeAssist || _showHeatmap,
-      includeHeatmap: _showHeatmap,
-      heatmapDepth: 10,
-    ));
+    final deep = await ComputeBoost.withBoost(
+      () => compute(_runUnifiedAnalysisIsolate, (
+        black: b,
+        white: w,
+        turn: t,
+        maxTimeMs: 1800,
+        includeAssist: includeAssist || _showHeatmap,
+        includeHeatmap: _showHeatmap,
+        heatmapDepth: 10,
+      )),
+    );
 
     if (!mounted || _finished || gen != _matchGeneration || analysisGen != _analysisGeneration) {
       return;

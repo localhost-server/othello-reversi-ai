@@ -5,9 +5,14 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.net.Uri
+import android.os.Build
+import android.os.PerformanceHintManager
+import android.os.PowerManager
+import android.os.Process
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -17,6 +22,79 @@ class MainActivity : FlutterActivity() {
 
     private var soundPool: SoundPool? = null
     private val soundIds = mutableMapOf<String, Int>()
+    private var computeWakeLock: PowerManager.WakeLock? = null
+    private var perfHintSession: PerformanceHintManager.Session? = null
+    private var boostRefCount = 0
+
+    private fun acquireComputeBoost() {
+        boostRefCount++
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null) {
+                val wl = computeWakeLock ?: pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "othello_pro:ComputeBoost"
+                ).apply {
+                    setReferenceCounted(false)
+                    computeWakeLock = this
+                }
+                // Safety 30s timeout so wake lock can never leak even if a task crashes
+                wl.acquire(30_000L)
+            }
+        } catch (_: Exception) {
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val phm = getSystemService(PerformanceHintManager::class.java)
+                if (phm != null && perfHintSession == null) {
+                    val tids = collectProcessTids()
+                    if (tids.isNotEmpty()) {
+                        val targetNs = 8_000_000L // 8ms target signals burst performance demand
+                        perfHintSession = phm.createHintSession(tids, targetNs)?.also { session ->
+                            session.reportActualWorkDuration(targetNs * 2)
+                        }
+                    }
+                } else {
+                    perfHintSession?.reportActualWorkDuration(16_000_000L)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun collectProcessTids(): IntArray {
+        return try {
+            val taskDir = File("/proc/self/task")
+            val entries = taskDir.list()?.mapNotNull { it.toIntOrNull() }?.take(32)
+            if (entries != null && entries.isNotEmpty()) {
+                entries.toIntArray()
+            } else {
+                intArrayOf(Process.myTid())
+            }
+        } catch (_: Exception) {
+            intArrayOf(Process.myTid())
+        }
+    }
+
+    private fun releaseComputeBoost(force: Boolean = false) {
+        if (force) {
+            boostRefCount = 0
+        } else if (boostRefCount > 0) {
+            boostRefCount--
+        }
+        if (boostRefCount > 0) return
+        try {
+            computeWakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                perfHintSession?.close()
+            } catch (_: Exception) {
+            }
+            perfHintSession = null
+        }
+    }
 
     private fun initSoundPool() {
         if (soundPool != null) return
@@ -39,7 +117,13 @@ class MainActivity : FlutterActivity() {
         soundPool = pool
     }
 
+    override fun onPause() {
+        releaseComputeBoost(force = true)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        releaseComputeBoost(force = true)
         soundPool?.release()
         soundPool = null
         soundIds.clear()
@@ -97,6 +181,15 @@ class MainActivity : FlutterActivity() {
                                 result.error("OPEN_FAILED", e.message, null)
                             }
                         }
+                    }
+                    "setComputeBoost" -> {
+                        val active = call.argument<Boolean>("active") ?: false
+                        if (active) {
+                            acquireComputeBoost()
+                        } else {
+                            releaseComputeBoost()
+                        }
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }
