@@ -2,7 +2,6 @@ import 'dart:ffi' as ffi;
 import 'dart:io';
 
 import 'engine_backend.dart';
-import 'engine_pure_dart.dart';
 import 'othello_types.dart';
 
 final class _OeSearchResult extends ffi.Struct {
@@ -239,7 +238,7 @@ class RustFfiOthelloEngine implements OthelloEngine {
       final s = seed == 0 ? DateTime.now().microsecondsSinceEpoch : seed;
       final ok = _generateXot(s, plies, pB, pW, pTurn, pMoves, pLen);
       if (ok == 0) {
-        return PureDartOthelloEngine().generateXot(seed: s, plies: plies);
+        throw StateError('Native Rust engine failed to generate XOT opening');
       }
       final len = pLen.value;
       final moves = <int>[for (var i = 0; i < len; i++) pMoves[i]];
@@ -273,5 +272,8 @@ OthelloEngine createOthelloEngine() {
   if (lib != null) {
     return RustFfiOthelloEngine._(lib);
   }
-  return PureDartOthelloEngine();
+  throw StateError(
+    'Failed to load native Rust engine (libothello_engine.so). '
+    'Ensure the Android aarch64-linux-android library is bundled in jniLibs/arm64-v8a.',
+  );
 }
