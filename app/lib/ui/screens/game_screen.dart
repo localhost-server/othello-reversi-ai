@@ -422,17 +422,19 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       });
     }
 
-    // Single-pass full-strength unified Omni NNUE analysis (all-core Lazy SMP + shared Lock-Free TT).
-    // Searches once and shows one final best move (no two-stage preview jump).
+    // Single-pass unified Omni NNUE analysis (all-core + 128 MiB Lock-Free SharedTT):
+    // - Heatmap ON: ONE uniform even-depth parallel analyzeMoves pass (10 normal / 12 Deep Assist,
+    //   exact <= 16 empties) drives both all heatmap squares and the red suggested-move border.
+    // - Heatmap OFF: ONE all-core even-depth Lazy SMP search (min depth 14) drives the red border.
     final res = await ComputeBoost.withBoost(
       () => compute(_runUnifiedAnalysisIsolate, (
         black: b,
         white: w,
         turn: t,
-        maxTimeMs: deepMode ? 1800 : 650,
-        includeAssist: includeAssist || (wantHeatmap && !isOpeningMove1),
+        maxTimeMs: deepMode ? 1800 : 850,
+        includeAssist: includeAssist,
         includeHeatmap: wantHeatmap,
-        heatmapDepth: deepMode ? 10 : 9,
+        heatmapDepth: deepMode ? 12 : 10,
       )),
     );
 
@@ -473,92 +475,38 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   ) {
     final e = createOthelloEngine();
     final startGen = e.searchGen();
-    EngineSearchResult? search;
-    if (args.includeAssist) {
-      // Powered by Omni (level 10) across all available CPU cores (Lock-Free Lazy SMP)
-      search = e.search(args.black, args.white, args.turn, 10, maxTimeMs: args.maxTimeMs);
-      if (e.searchGen() != startGen) {
+
+    if (args.includeHeatmap) {
+      // Single-pass uniform even-depth parallel Omni NNUE heatmap reusing & updating the 128 MiB SharedTT.
+      final scores = Map<int, int>.from(
+        e.analyzeMoves(args.black, args.white, args.turn, depth: args.heatmapDepth),
+      );
+      if (e.searchGen() != startGen || scores.isEmpty) {
         return (search: null, scores: null, bestMove: null, bestScore: null);
       }
-    }
-    if (!args.includeHeatmap) {
-      final sc = search != null ? _searchResultToScore(search) : null;
+      final bestEntry = scores.entries.reduce((a, b) => a.value >= b.value ? a : b);
       return (
-        search: search,
-        scores: null,
-        bestMove: search?.bestMove,
-        bestScore: sc,
+        search: null,
+        scores: scores,
+        bestMove: bestEntry.key,
+        bestScore: bestEntry.value,
       );
     }
 
-    // Parallel all-core Heatmap uses the same Omni NNUE model & warm Lock-Free SharedTT.
-    final scores = Map<int, int>.from(
-      e.analyzeMoves(args.black, args.white, args.turn, depth: args.heatmapDepth),
-    );
+    if (!args.includeAssist) {
+      return (search: null, scores: null, bestMove: null, bestScore: null);
+    }
+
+    // Heatmap OFF: single all-core even-depth Lazy SMP Omni search.
+    final search = e.search(args.black, args.white, args.turn, 10, maxTimeMs: args.maxTimeMs);
     if (e.searchGen() != startGen) {
       return (search: null, scores: null, bestMove: null, bestScore: null);
     }
-    if (scores.isEmpty) {
-      return (
-        search: search,
-        scores: scores,
-        bestMove: search?.bestMove,
-        bestScore: search != null ? _searchResultToScore(search) : null,
-      );
-    }
-
-    if (search != null && search.bestMove >= 0 && scores.containsKey(search.bestMove)) {
-      final assistSq = search.bestMove;
-      final assistScore = _searchResultToScore(search);
-      scores[assistSq] = assistScore;
-
-      // Re-evaluate any move that scored higher at shallower heatmap depth than
-      // Omni's deeper SMP bestMove so every top contender is verified at deep Omni strength.
-      final me = args.turn == PlayerColor.black ? args.black : args.white;
-      final opp = args.turn == PlayerColor.black ? args.white : args.black;
-      final contenders = scores.entries
-          .where((entry) => entry.key != assistSq && entry.value > assistScore)
-          .toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      for (final entry in contenders.take(4)) {
-        if (e.searchGen() != startGen) {
-          return (search: null, scores: null, bestMove: null, bestScore: null);
-        }
-        final applied = e.applyMove(me, opp, entry.key);
-        if (applied.flips == BigInt.zero) continue;
-        final nextB = args.turn == PlayerColor.black ? applied.nextMe : applied.nextOpp;
-        final nextW = args.turn == PlayerColor.black ? applied.nextOpp : applied.nextMe;
-        if (e.legalMoves(applied.nextOpp, applied.nextMe) != BigInt.zero) {
-          final reply = e.search(
-            nextB,
-            nextW,
-            args.turn.opposite,
-            10,
-            maxTimeMs: 260,
-          );
-          if (e.searchGen() != startGen) {
-            return (search: null, scores: null, bestMove: null, bestScore: null);
-          }
-          scores[entry.key] = -_searchResultToScore(reply);
-        } else if (e.legalMoves(applied.nextMe, applied.nextOpp) != BigInt.zero) {
-          final cont = e.search(nextB, nextW, args.turn, 10, maxTimeMs: 260);
-          if (e.searchGen() != startGen) {
-            return (search: null, scores: null, bestMove: null, bestScore: null);
-          }
-          scores[entry.key] = _searchResultToScore(cont);
-        } else {
-          final diff = popCount64(applied.nextMe) - popCount64(applied.nextOpp);
-          scores[entry.key] = _exactToScore(diff);
-        }
-      }
-    }
-
-    final bestEntry = scores.entries.reduce((a, b) => a.value >= b.value ? a : b);
     return (
       search: search,
-      scores: scores,
-      bestMove: bestEntry.key,
-      bestScore: bestEntry.value,
+      scores: null,
+      bestMove: search.bestMove,
+      bestScore: _searchResultToScore(search),
     );
   }
 

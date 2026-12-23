@@ -688,11 +688,12 @@ struct TTEntry {
     depth: i8,
     best_move: i8,
     bound: Bound,
+    pure: bool,
 }
 
 impl Default for TTEntry {
     fn default() -> Self {
-        Self { key: 0, value: 0, depth: -1, best_move: -1, bound: Bound::Empty }
+        Self { key: 0, value: 0, depth: -1, best_move: -1, bound: Bound::Empty, pure: false }
     }
 }
 
@@ -715,9 +716,34 @@ impl TTBucket {
     }
 
     #[inline(always)]
+    fn probe_for_depth(&self, key: u64, target_depth: i32, exact_depth_only: bool) -> Option<TTEntry> {
+        let d_hit = (self.deep.bound != Bound::Empty && self.deep.key == key).then_some(self.deep);
+        let r_hit = (self.recent.bound != Bound::Empty && self.recent.key == key).then_some(self.recent);
+        select_best_tt_entry(d_hit, r_hit, target_depth, exact_depth_only)
+    }
+
+    #[inline(always)]
     fn store(&mut self, entry: TTEntry) {
-        if self.deep.bound == Bound::Empty || self.deep.key == entry.key {
+        if self.deep.bound == Bound::Empty {
             self.deep = entry;
+        } else if self.deep.key == entry.key {
+            if entry.depth > self.deep.depth
+                || (entry.depth == self.deep.depth
+                    && ((entry.pure && !self.deep.pure)
+                        || (entry.pure == self.deep.pure
+                            && (entry.bound == Bound::Exact || self.deep.bound != Bound::Exact))))
+            {
+                self.deep = entry;
+            } else if self.recent.bound == Bound::Empty
+                || self.recent.key != entry.key
+                || entry.depth > self.recent.depth
+                || (entry.depth == self.recent.depth
+                    && ((entry.pure && !self.recent.pure)
+                        || (entry.pure == self.recent.pure
+                            && (entry.bound == Bound::Exact || self.recent.bound != Bound::Exact))))
+            {
+                self.recent = entry;
+            }
         } else if entry.depth >= self.deep.depth {
             self.recent = self.deep;
             self.deep = entry;
@@ -725,6 +751,59 @@ impl TTBucket {
             self.recent = entry;
         }
     }
+}
+
+#[inline(always)]
+fn select_best_tt_entry(
+    deep: Option<TTEntry>,
+    recent: Option<TTEntry>,
+    target_depth: i32,
+    exact_depth_only: bool,
+) -> Option<TTEntry> {
+    if exact_depth_only {
+        // Exact endgame entries are valid at any depth >= target_depth.
+        if let Some(e) = deep {
+            if e.value.abs() >= EXACT_WIN_BASE && (e.depth as i32) >= target_depth {
+                return Some(e);
+            }
+        }
+        if let Some(e) = recent {
+            if e.value.abs() >= EXACT_WIN_BASE && (e.depth as i32) >= target_depth {
+                return Some(e);
+            }
+        }
+        if let Some(e) = deep {
+            if e.pure && (e.depth as i32) == target_depth {
+                return Some(e);
+            }
+        }
+        if let Some(e) = recent {
+            if e.pure && (e.depth as i32) == target_depth {
+                return Some(e);
+            }
+        }
+        return deep.or(recent);
+    }
+
+    // Standard search: prefer an entry that satisfies depth >= target_depth AND matching parity (or exact endgame).
+    let usable = |e: TTEntry| -> bool {
+        let ed = e.depth as i32;
+        if ed < target_depth {
+            return false;
+        }
+        e.value.abs() >= EXACT_WIN_BASE || ((ed - target_depth) & 1) == 0
+    };
+    if let Some(e) = deep {
+        if usable(e) {
+            return Some(e);
+        }
+    }
+    if let Some(e) = recent {
+        if usable(e) {
+            return Some(e);
+        }
+    }
+    deep.or(recent)
 }
 
 struct Zobrist {
@@ -772,6 +851,7 @@ fn zobrist_hash(mut m: u64, mut o: u64) -> u64 {
 
 trait TtStore {
     fn probe_key(&self, key: u64) -> Option<TTEntry>;
+    fn probe_for_depth(&self, key: u64, target_depth: i32, exact_depth_only: bool) -> Option<TTEntry>;
     fn store_entry(&mut self, entry: TTEntry);
 }
 
@@ -783,6 +863,12 @@ impl TtStore for [TTBucket] {
     }
 
     #[inline(always)]
+    fn probe_for_depth(&self, key: u64, target_depth: i32, exact_depth_only: bool) -> Option<TTEntry> {
+        let idx = (key as usize) & (TT_BUCKETS - 1);
+        self[idx].probe_for_depth(key, target_depth, exact_depth_only)
+    }
+
+    #[inline(always)]
     fn store_entry(&mut self, entry: TTEntry) {
         let idx = (entry.key as usize) & (TT_BUCKETS - 1);
         self[idx].store(entry);
@@ -790,8 +876,8 @@ impl TtStore for [TTBucket] {
 }
 
 /// Lock-free XOR-tagged Atomic Transposition Table (Stockfish/Edax style) for Lazy SMP.
-/// Uses 1,048,576 buckets x 2 slots = 2,097,152 entries (~64 MB shared across all SMP threads).
-const SMP_TT_BUCKETS: usize = 1 << 20;
+/// Uses 4,194,304 buckets x 2 slots = 8,388,608 entries (128 MiB shared across all SMP threads).
+const SMP_TT_BUCKETS: usize = 1 << 22;
 
 struct AtomicTTSlot {
     key_xor: AtomicU64,
@@ -813,6 +899,7 @@ impl AtomicTTSlot {
             | (((e.depth as u8) as u64) << 32)
             | (((e.best_move as u8) as u64) << 40)
             | ((e.bound as u64) << 48)
+            | ((e.pure as u64) << 50)
     }
 
     #[inline(always)]
@@ -829,6 +916,7 @@ impl AtomicTTSlot {
             depth: ((d >> 32) as u8) as i8,
             best_move: ((d >> 40) as u8) as i8,
             bound,
+            pure: ((d >> 50) & 0x1) != 0,
         })
     }
 
@@ -884,6 +972,14 @@ impl SharedTT {
     }
 
     #[inline(always)]
+    fn probe_for_depth(&self, key: u64, target_depth: i32, exact_depth_only: bool) -> Option<TTEntry> {
+        let b = &self.buckets[(key as usize) & (SMP_TT_BUCKETS - 1)];
+        let d_hit = b.deep.load(key);
+        let r_hit = b.recent.load(key);
+        select_best_tt_entry(d_hit, r_hit, target_depth, exact_depth_only)
+    }
+
+    #[inline(always)]
     fn store(&self, entry: TTEntry) {
         let b = &self.buckets[(entry.key as usize) & (SMP_TT_BUCKETS - 1)];
         let new_d = AtomicTTSlot::pack(entry);
@@ -892,8 +988,37 @@ impl SharedTT {
         let old_kx = b.deep.key_xor.load(Ordering::Relaxed);
         let old_key = old_kx ^ old_d;
         let old_depth = ((old_d >> 32) as u8) as i8;
-        if old_bound == 0 || old_key == entry.key {
+        if old_bound == 0 {
             b.deep.save(entry.key, new_d);
+        } else if old_key == entry.key {
+            let old_is_exact = old_bound == (Bound::Exact as u64);
+            let old_pure = ((old_d >> 50) & 0x1) != 0;
+            let new_is_exact = entry.bound == Bound::Exact;
+            let upgrades_deep = entry.depth > old_depth
+                || (entry.depth == old_depth
+                    && ((entry.pure && !old_pure)
+                        || (entry.pure == old_pure && (new_is_exact || !old_is_exact))));
+            if upgrades_deep {
+                b.deep.save(entry.key, new_d);
+            } else {
+                // Never overwrite a deeper (or pure same-depth) entry in b.deep;
+                // cache shallower/pure entries in b.recent without downgrading b.recent.
+                let rec_d = b.recent.data.load(Ordering::Relaxed);
+                let rec_bound = (rec_d >> 48) & 0x3;
+                let rec_key = b.recent.key_xor.load(Ordering::Relaxed) ^ rec_d;
+                let rec_depth = ((rec_d >> 32) as u8) as i8;
+                let rec_is_exact = rec_bound == (Bound::Exact as u64);
+                let rec_pure = ((rec_d >> 50) & 0x1) != 0;
+                if rec_bound == 0
+                    || rec_key != entry.key
+                    || entry.depth > rec_depth
+                    || (entry.depth == rec_depth
+                        && ((entry.pure && !rec_pure)
+                            || (entry.pure == rec_pure && (new_is_exact || !rec_is_exact))))
+                {
+                    b.recent.save(entry.key, new_d);
+                }
+            }
         } else if entry.depth >= old_depth {
             b.recent.save(old_key, old_d);
             b.deep.save(entry.key, new_d);
@@ -914,6 +1039,11 @@ impl TtStore for &SharedTT {
     #[inline(always)]
     fn probe_key(&self, key: u64) -> Option<TTEntry> {
         SharedTT::probe(self, key)
+    }
+
+    #[inline(always)]
+    fn probe_for_depth(&self, key: u64, target_depth: i32, exact_depth_only: bool) -> Option<TTEntry> {
+        SharedTT::probe_for_depth(self, key, target_depth, exact_depth_only)
     }
 
     #[inline(always)]
@@ -991,6 +1121,7 @@ struct SearchCtx<'a> {
     exact_empties: i32,
     eval_mode: u8, // 0 = v1, 1 = Unbeatable v2, 2 = Omni (N-Tuple NNUE)
     use_mpc: bool,
+    exact_depth_tt: bool,
     killers: [[i8; 2]; 64],
     history: [i32; 64],
 }
@@ -1547,6 +1678,7 @@ fn solve_exact<T: TtStore + ?Sized>(
                             depth: empties.min(127) as i8,
                             best_move: sq as i8,
                             bound: Bound::Lower,
+                            pure: true,
                         });
                         return val;
                     }
@@ -1596,6 +1728,7 @@ fn solve_exact<T: TtStore + ?Sized>(
             depth: empties.min(127) as i8,
             best_move: best_sq as i8,
             bound,
+            pure: true,
         });
     }
     best
@@ -1667,9 +1800,18 @@ fn negamax<T: TtStore + ?Sized>(
     let mut tt_move = -1;
     let orig_alpha = alpha;
 
-    if let Some(entry) = tt.probe_key(key) {
+    if let Some(entry) = tt.probe_for_depth(key, depth, ctx.exact_depth_tt) {
         tt_move = entry.best_move as i32;
-        if (entry.depth as i32) >= depth {
+        let ed = entry.depth as i32;
+        let is_exact_endgame = entry.value.abs() >= EXACT_WIN_BASE;
+        let depth_ok = if is_exact_endgame {
+            ed >= depth
+        } else if ctx.exact_depth_tt {
+            entry.pure && ed == depth
+        } else {
+            ed >= depth && ((ed - depth) & 1) == 0
+        };
+        if depth_ok {
             match entry.bound {
                 Bound::Exact => return entry.value,
                 Bound::Lower => alpha = alpha.max(entry.value),
@@ -1763,8 +1905,10 @@ fn negamax<T: TtStore + ?Sized>(
             -negamax(nopp, nme, depth - 1, ply + 1, -beta, -alpha, ctx, tt)
         } else {
             // Strictly safe LMR (max 1-ply reduction on moves i >= 5 at depth >= 6) with full re-search on fail-high.
+            // Disabled during exact-depth heatmap analysis so every legal move gets deterministic pure alpha-beta scores.
             let is_corner = (CORNERS_MASK & bit) != 0;
             let reduce = if ctx.eval_mode == 2
+                && !ctx.exact_depth_tt
                 && depth >= 6
                 && i >= 5
                 && !is_corner
@@ -1815,6 +1959,7 @@ fn negamax<T: TtStore + ?Sized>(
         depth: depth.min(127) as i8,
         best_move: best_sq as i8,
         bound,
+        pure: ctx.exact_depth_tt,
     });
     best
 }
@@ -1926,11 +2071,11 @@ fn oe_search_omni_smp(
     let in_deep_endgame = empties <= wld_thr && empties > 14;
     let warm_ms = ((effective_ms as i64) * 35 / 100).clamp(80, 500) as u64;
     let warm_deadline = start_time + Duration::from_millis(warm_ms);
-    let depth_cap = if in_deep_endgame { max_depth.min(13) } else { max_depth };
+    let depth_cap = if in_deep_endgame { max_depth.min(12) } else { max_depth };
     let guaranteed_min_d = if !in_deep_endgame && effective_ms >= 800 {
         14.min(depth_cap)
     } else {
-        1
+        2.min(depth_cap)
     };
     let hard_floor_deadline = start_time + Duration::from_millis((effective_ms as u64) * 3);
     let key_root = zobrist_hash(me, opp) ^ EVAL_OMNI_SALT;
@@ -1951,6 +2096,7 @@ fn oe_search_omni_smp(
                     exact_empties: exact_thr.min(11),
                     eval_mode: 2,
                     use_mpc: true,
+                    exact_depth_tt: false,
                     killers: [[-1; 2]; 64],
                     history: [0; 64],
                 };
@@ -1960,9 +2106,14 @@ fn oe_search_omni_smp(
                 let mut best_score = 0i32;
                 let mut comp_d = 0i32;
 
-                for d in 1..=depth_cap {
-                    // Lazy SMP helper diversity: helpers leapfrog selected depths to fill TT ahead of main
-                    if tid > 0 && d >= 4 && d < depth_cap && ((d + tid as i32) % 3 == 0) {
+                // Edax-style even-ply iterative deepening (2, 4, 6, 8, 10, 12, 14, 16, 18, 20):
+                // eliminates odd/even tempo oscillation (~7 discs), keeps aspiration windows tight,
+                // and guarantees 100% same-parity TT reuse across iterations.
+                let mut d = 2;
+                while d <= depth_cap {
+                    // Lazy SMP helper diversity: helpers leapfrog selected even depths to fill TT ahead of main
+                    if tid > 0 && d >= 4 && d < depth_cap && (((d / 2) + tid as i32) % 3 == 0) {
+                        d += 2;
                         continue;
                     }
                     if !in_deep_endgame {
@@ -2060,6 +2211,7 @@ fn oe_search_omni_smp(
                         depth: d.min(127) as i8,
                         best_move: best_sq as i8,
                         bound: Bound::Exact,
+                        pure: false,
                     });
 
                     // If ANY thread completes guaranteed_min_d after soft deadline, stop the whole team!
@@ -2071,6 +2223,7 @@ fn oe_search_omni_smp(
                         stop_ref.store(true, Ordering::Relaxed);
                         break;
                     }
+                    d += 2;
                 }
 
                 if tid == 0 {
@@ -2114,6 +2267,7 @@ fn oe_search_omni_smp(
                         exact_empties: exact_thr.min(12),
                         eval_mode: 2,
                         use_mpc: true,
+                        exact_depth_tt: false,
                         killers: [[-1; 2]; 64],
                         history: [0; 64],
                     };
@@ -2173,6 +2327,7 @@ fn oe_search_omni_smp(
                                 exact_empties: exact_thr.min(12),
                                 eval_mode: 2,
                                 use_mpc: true,
+                                exact_depth_tt: false,
                                 killers: [[-1; 2]; 64],
                                 history: [0; 64],
                             };
@@ -2329,6 +2484,7 @@ pub extern "C" fn oe_search(
         exact_empties: exact_thr.min(12),
         eval_mode,
         use_mpc,
+        exact_depth_tt: false,
         killers: [[-1; 2]; 64],
         history: [0; 64],
     };
@@ -2479,6 +2635,7 @@ pub extern "C" fn oe_search(
                 depth: d.min(127) as i8,
                 best_move: final_best_sq as i8,
                 bound: Bound::Exact,
+                pure: false,
             });
 
             if final_best_score.abs() >= EXACT_WIN_BASE - 100_000 {
@@ -2572,14 +2729,59 @@ pub unsafe extern "C" fn oe_analyze_moves(
 
     let target_d = depth.clamp(1, 12);
     let empties = (!(me | opp)).count_ones() as i32;
-    let budget_ms: u64 = if target_d >= 9 {
-        1100
-    } else if target_d >= 6 {
-        650
-    } else {
-        250
-    };
     let my_gen = SEARCH_GEN.load(Ordering::Relaxed);
+
+    // Lightweight shallow accuracy check (d <= 3): run in thread-local TT so it NEVER touches
+    // the 128 MiB SharedTT used by Omni AI & Heatmap.
+    if target_d <= 3 {
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let mut ctx = SearchCtx {
+            deadline: Some(deadline),
+            stop: None,
+            search_gen: my_gen,
+            timed_out: false,
+            nodes: 0,
+            exact_empties: 10,
+            eval_mode: 2,
+            use_mpc: false,
+            exact_depth_tt: true,
+            killers: [[-1; 2]; 64],
+            history: [0; 64],
+        };
+        let n = with_tt(|tt| {
+            let empty_hist = [0i32; 64];
+            let mut ordered = [0i32; 64];
+            let cnt = order_moves_omni(moves, me, opp, -1, -1, -1, &empty_hist, tt, &mut ordered);
+            for i in 0..cnt {
+                let sq = ordered[i];
+                let bit = 1u64 << sq;
+                let flips = calc_flips_bit(me, opp, bit);
+                let sc = -negamax(
+                    opp ^ flips,
+                    me | bit | flips,
+                    target_d - 1,
+                    1,
+                    -INF,
+                    INF,
+                    &mut ctx,
+                    tt,
+                );
+                slice[sq as usize] = sc;
+            }
+            cnt
+        });
+        return n as i32;
+    }
+
+    let budget_ms: u64 = if target_d >= 12 {
+        4500
+    } else if target_d >= 10 {
+        2800
+    } else if target_d >= 6 {
+        1400
+    } else {
+        350
+    };
     let deadline = Instant::now() + Duration::from_millis(budget_ms);
 
     let shared_tt = get_shared_tt();
@@ -2613,7 +2815,8 @@ pub unsafe extern "C" fn oe_analyze_moves(
                             nodes: 0,
                             exact_empties: 16,
                             eval_mode: 2,
-                            use_mpc: true,
+                            use_mpc: false,
+                            exact_depth_tt: true,
                             killers: [[-1; 2]; 64],
                             history: [0; 64],
                         };
@@ -2655,7 +2858,8 @@ pub unsafe extern "C" fn oe_analyze_moves(
                 nodes: 0,
                 exact_empties: 16,
                 eval_mode: 2,
-                use_mpc: true,
+                use_mpc: false,
+                exact_depth_tt: true,
                 killers: [[-1; 2]; 64],
                 history: [0; 64],
             };
@@ -2689,14 +2893,15 @@ pub unsafe extern "C" fn oe_analyze_moves(
         }
     }
 
-    // Midgame Omni NNUE iterative deepening (parallel across all CPU cores for d >= 6;
-    // every legal move scored at the exact same completed Omni depth).
+    // Midgame Omni NNUE fixed-parity iterative deepening (2, 4, 6, 8, 10, 12 for even target_d;
+    // pure exact alpha-beta with exact-depth TT cutoffs & full SharedTT move ordering —
+    // 100% deterministic and consistent across repeated tests on the same position).
     let mid_deadline = if Instant::now() >= deadline {
-        Instant::now() + Duration::from_millis(300)
+        Instant::now() + Duration::from_millis(600)
     } else {
         deadline
     };
-    let start_d = if target_d <= 3 { target_d } else { 2 };
+    let mut d = if (target_d & 1) == 0 { 2 } else { 3 };
     let mut has_completed = false;
     let mut seq_ctx = SearchCtx {
         deadline: Some(mid_deadline),
@@ -2706,12 +2911,13 @@ pub unsafe extern "C" fn oe_analyze_moves(
         nodes: 0,
         exact_empties: 14,
         eval_mode: 2,
-        use_mpc: target_d >= 7,
+        use_mpc: false,
+        exact_depth_tt: true,
         killers: [[-1; 2]; 64],
         history: [0; 64],
     };
 
-    for d in start_d..=target_d {
+    while d <= target_d {
         let mut iter_scores = [i32::MIN; 64];
         let mut completed = true;
 
@@ -2737,7 +2943,8 @@ pub unsafe extern "C" fn oe_analyze_moves(
                             nodes: 0,
                             exact_empties: 14,
                             eval_mode: 2,
-                            use_mpc: d >= 7,
+                            use_mpc: false,
+                            exact_depth_tt: true,
                             killers: [[-1; 2]; 64],
                             history: [0; 64],
                         };
@@ -2782,7 +2989,6 @@ pub unsafe extern "C" fn oe_analyze_moves(
             }
         } else {
             seq_ctx.timed_out = false;
-            seq_ctx.use_mpc = d >= 7;
             for i in 0..n {
                 let sq = ordered[i];
                 let bit = 1u64 << sq;
@@ -2813,7 +3019,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
             slice[sq] = iter_scores[sq];
         }
         has_completed = true;
-        // Sort ordered moves by descending score for optimal TT move ordering on next ply.
+        // Sort ordered moves by descending score for optimal TT move ordering on next even ply.
         for i in 1..n {
             let sq = ordered[i];
             let sc = iter_scores[sq as usize];
@@ -2827,6 +3033,7 @@ pub unsafe extern "C" fn oe_analyze_moves(
         if Instant::now() >= mid_deadline || SEARCH_GEN.load(Ordering::Relaxed) != my_gen {
             break;
         }
+        d += 2;
     }
 
     n as i32
@@ -3037,6 +3244,7 @@ mod tests {
                         exact_empties: 10,
                         eval_mode: 1,
                         use_mpc: false,
+                        exact_depth_tt: false,
                         killers: [[-1; 2]; 64],
                         history: [0; 64],
                     };
@@ -3115,5 +3323,51 @@ mod tests {
         assert_eq!(ok, 1);
         assert_eq!(xlen, 8);
         assert_eq!((xb | xw).count_ones(), 12);
+    }
+
+    #[test]
+    fn shared_tt_preserves_deep_entries_and_heatmap_is_consistent() {
+        let tt = SharedTT::new();
+        let key = 0x1234_5678_9ABC_DEF0u64;
+        tt.store(TTEntry {
+            key,
+            value: 1234,
+            depth: 14,
+            best_move: 19,
+            bound: Bound::Exact,
+            pure: true,
+        });
+        // Shallower write for the same key must NEVER overwrite depth 14 in deep slot.
+        tt.store(TTEntry {
+            key,
+            value: -999,
+            depth: 6,
+            best_move: 26,
+            bound: Bound::Lower,
+            pure: true,
+        });
+        let got_deep = tt.probe(key).expect("deep entry preserved");
+        assert_eq!(got_deep.depth, 14);
+        assert_eq!(got_deep.value, 1234);
+        let got_exact6 = tt.probe_for_depth(key, 6, true).expect("recent depth 6 cached");
+        assert_eq!(got_exact6.depth, 6);
+        assert_eq!(got_exact6.value, -999);
+
+        // Midgame heatmap must remain bit-for-bit identical before/after oe_search and depth-3 checks.
+        let black = bit(0, 4) | bit(1, 2) | bit(1, 3) | bit(2, 2) | bit(2, 3)
+            | bit(3, 3) | bit(3, 4) | bit(4, 1) | bit(4, 2) | bit(4, 3) | bit(4, 4) | bit(4, 5)
+            | bit(5, 4) | bit(5, 5) | bit(6, 3) | bit(6, 5) | bit(7, 3);
+        let white = bit(2, 1) | bit(3, 0) | bit(3, 1) | bit(3, 2) | bit(4, 0)
+            | bit(5, 0) | bit(5, 1) | bit(5, 2) | bit(5, 3) | bit(6, 0) | bit(6, 2) | bit(6, 4)
+            | bit(7, 5);
+        oe_clear_tt();
+        let mut s1 = [0i32; 64];
+        let mut s2 = [0i32; 64];
+        let mut s3 = [0i32; 64];
+        unsafe { oe_analyze_moves(black, white, 0, 10, s1.as_mut_ptr()) };
+        let _ = oe_search(black, white, 0, 10, 600);
+        unsafe { oe_analyze_moves(black, white, 0, 3, s3.as_mut_ptr()) };
+        unsafe { oe_analyze_moves(black, white, 0, 10, s2.as_mut_ptr()) };
+        assert_eq!(s1, s2, "Heatmap scores must remain identical after deep search and shallow checks");
     }
 }
